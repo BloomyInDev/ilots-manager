@@ -1,0 +1,86 @@
+package runner
+
+import (
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// testRunner runs the repo's own MultiServer.py; `make archipelago` sets it up.
+func testRunner(t *testing.T) *Runner {
+	t.Helper()
+	python := "../../../third_party/.venv/bin/python"
+	if _, err := os.Stat(python); err != nil {
+		t.Skip("no Archipelago venv; run make archipelago")
+	}
+	abs, _ := filepath.Abs(python)
+	return &Runner{Python: abs, Archipelago: "../../../third_party/archipelago", BindHost: "127.0.0.1",
+		IdleShutdown: time.Hour, ReadyTimeout: 30 * time.Second}
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func copySeed(t *testing.T, dir string) string {
+	t.Helper()
+	data, err := os.ReadFile("../apexport/testdata/checksfinder-2p.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := filepath.Join(dir, "seed.zip")
+	if err := os.WriteFile(seed, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return seed
+}
+
+func TestEnsureStartsAndStopSaves(t *testing.T) {
+	r := testRunner(t)
+	dir := t.TempDir()
+	room := Room{ID: "test", Port: freePort(t), Password: "pw", ServerPassword: "admin",
+		Seed: copySeed(t, dir), LogFile: filepath.Join(dir, "server.log")}
+
+	if err := r.Ensure(context.Background(), room); err != nil {
+		log, _ := os.ReadFile(room.LogFile)
+		t.Fatalf("ensure: %v\n%s", err, log)
+	}
+	if !r.Running("test") {
+		t.Fatal("room not reported running")
+	}
+	if err := r.Ensure(context.Background(), room); err != nil {
+		t.Fatalf("second ensure on a running room: %v", err)
+	}
+
+	r.Stop("test", 10*time.Second)
+	if r.Running("test") {
+		t.Error("room still reported running after Stop")
+	}
+	if _, err := os.Stat(room.SaveFile()); err != nil {
+		t.Errorf("no save file after a clean stop: %v", err)
+	}
+	if conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(room.Port)); err == nil {
+		conn.Close()
+		t.Error("port still open after Stop")
+	}
+}
+
+func TestEnsureReportsAnEarlyExit(t *testing.T) {
+	r := testRunner(t)
+	dir := t.TempDir()
+	room := Room{ID: "bad", Port: freePort(t), ServerPassword: "admin",
+		Seed: filepath.Join(dir, "missing.zip"), LogFile: filepath.Join(dir, "server.log")}
+	if err := r.Ensure(context.Background(), room); err == nil {
+		t.Fatal("want an error for a missing seed")
+	}
+}

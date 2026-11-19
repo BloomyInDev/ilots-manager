@@ -1,0 +1,206 @@
+// Package runner starts and stops one upstream MultiServer.py per room.
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Room is what a MultiServer process needs; paths are absolute or relative to the working directory.
+type Room struct {
+	ID             string
+	Port           int
+	Password       string
+	ServerPassword string
+	Seed           string
+	LogFile        string
+}
+
+// SaveFile is where MultiServer keeps progress. 0.6.8 parses --savefile but ignores it, so this
+// is its own rule: next to the seed. That is why each room's seed needs a folder of its own.
+func (r Room) SaveFile() string {
+	return strings.TrimSuffix(r.Seed, filepath.Ext(r.Seed)) + ".apsave"
+}
+
+type Runner struct {
+	Python       string
+	Archipelago  string
+	BindHost     string
+	IdleShutdown time.Duration
+	// ReadyTimeout bounds how long Ensure waits for the port to accept connections.
+	ReadyTimeout time.Duration
+
+	mu    sync.Mutex
+	procs map[string]*proc
+}
+
+type proc struct {
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	done  chan struct{}
+	err   error
+}
+
+var ErrExited = errors.New("server exited before accepting connections")
+
+func (r *Runner) Running(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.procs[id]
+	return ok
+}
+
+// Ensure starts the room if it is asleep, then waits until its port accepts connections.
+func (r *Runner) Ensure(ctx context.Context, room Room) error {
+	p, err := r.startLocked(room)
+	if err != nil {
+		return err
+	}
+	return r.waitReady(ctx, p, room.Port)
+}
+
+func (r *Runner) startLocked(room Room) (*proc, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.procs[room.ID]; ok {
+		return p, nil
+	}
+
+	p, err := r.start(room)
+	if err != nil {
+		return nil, err
+	}
+	if r.procs == nil {
+		r.procs = map[string]*proc{}
+	}
+	r.procs[room.ID] = p
+	go r.reap(room.ID, p)
+	return p, nil
+}
+
+func (r *Runner) start(room Room) (*proc, error) {
+	paths := map[string]*string{"seed": &room.Seed, "log": &room.LogFile}
+	for name, path := range paths {
+		abs, err := filepath.Abs(*path)
+		if err != nil {
+			return nil, fmt.Errorf("%s path: %w", name, err)
+		}
+		*path = abs
+	}
+
+	logFile, err := os.OpenFile(room.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("open room log: %w", err)
+	}
+
+	args := []string{"-W", "ignore", "MultiServer.py", room.Seed,
+		"--host", r.BindHost,
+		"--port", strconv.Itoa(room.Port),
+		"--server_password", room.ServerPassword,
+		"--auto_shutdown", strconv.Itoa(int(r.IdleShutdown.Seconds())),
+	}
+	if room.Password != "" {
+		args = append(args, "--password", room.Password)
+	}
+
+	cmd := exec.Command(r.Python, args...)
+	cmd.Dir = r.Archipelago
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	// Own process group: a Ctrl-C in the dev terminal must not reach rooms before Stop does.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// MultiServer reads console commands from stdin; an open pipe keeps that loop idle.
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		_ = logFile.Close()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		return nil, fmt.Errorf("start MultiServer: %w", err)
+	}
+	slog.Info("room started", "room", room.ID, "port", room.Port, "pid", cmd.Process.Pid)
+
+	p := &proc{cmd: cmd, stdin: stdin, done: make(chan struct{})}
+	go func() {
+		p.err = cmd.Wait()
+		_ = logFile.Close()
+		close(p.done)
+	}()
+	return p, nil
+}
+
+func (r *Runner) reap(id string, p *proc) {
+	<-p.done
+	r.mu.Lock()
+	if r.procs[id] == p {
+		delete(r.procs, id)
+	}
+	r.mu.Unlock()
+	slog.Info("room stopped", "room", id, "exit", p.err)
+}
+
+func (r *Runner) waitReady(ctx context.Context, p *proc, port int) error {
+	ctx, cancel := context.WithTimeout(ctx, r.ReadyTimeout)
+	defer cancel()
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		select {
+		case <-p.done:
+			return ErrExited
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for port %d: %w", port, ctx.Err())
+		case <-tick.C:
+		}
+	}
+}
+
+// Stop asks the room to save and exit (MultiServer handles SIGTERM that way), then kills it after grace.
+func (r *Runner) Stop(id string, grace time.Duration) {
+	r.mu.Lock()
+	p, ok := r.procs[id]
+	r.mu.Unlock()
+	if !ok {
+		return
+	}
+	_ = p.cmd.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-p.done:
+	case <-time.After(grace):
+		slog.Warn("room did not stop in time, killing it", "room", id)
+		_ = p.cmd.Process.Kill()
+		<-p.done
+	}
+}
+
+func (r *Runner) StopAll(grace time.Duration) {
+	r.mu.Lock()
+	ids := make([]string, 0, len(r.procs))
+	for id := range r.procs {
+		ids = append(ids, id)
+	}
+	r.mu.Unlock()
+
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Go(func() { r.Stop(id, grace) })
+	}
+	wg.Wait()
+}
