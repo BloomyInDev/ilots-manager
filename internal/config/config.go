@@ -1,12 +1,35 @@
 package config
 
-import "os"
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Config holds runtime configuration, sourced from ILOTS_* environment variables.
 type Config struct {
 	Addr    string
 	DataDir string
+	// AdminPassword guards the owner side until accounts exist (M2). Empty refuses to serve.
+	AdminPassword string
+	// PublicHost is what players type in their client; BindHost is what MultiServer listens on.
+	PublicHost string
+	BindHost   string
+	PortMin    int
+	PortMax    int
+	// IdleShutdown is MultiServer's --auto_shutdown: a room with nobody connected sleeps after it.
+	IdleShutdown time.Duration
+	Archipelago  string
+	Python       string
 }
+
+func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
+
+func (c Config) RoomsDir() string { return filepath.Join(c.DataDir, "rooms") }
 
 // Var is one variable the binary reads, with what it resolved to.
 type Var struct {
@@ -32,9 +55,18 @@ type loader struct {
 }
 
 func (l *loader) load() Config {
+	minPort, maxPort := l.portRange("ILOTS_PORTS", 38281, 38380)
 	return Config{
-		Addr:    l.env("ILOTS_ADDR", ":8080"),
-		DataDir: l.env("ILOTS_DATA", "data"),
+		Addr:          l.env("ILOTS_ADDR", ":8080"),
+		DataDir:       l.env("ILOTS_DATA", "data"),
+		AdminPassword: l.secret("ILOTS_ADMIN_PASSWORD"),
+		PublicHost:    l.env("ILOTS_PUBLIC_HOST", "localhost"),
+		BindHost:      l.env("ILOTS_BIND_HOST", "0.0.0.0"),
+		PortMin:       minPort,
+		PortMax:       maxPort,
+		IdleShutdown:  l.duration("ILOTS_IDLE_SHUTDOWN", 2*time.Hour),
+		Archipelago:   l.env("ILOTS_ARCHIPELAGO", "third_party/archipelago"),
+		Python:        l.env("ILOTS_PYTHON", "third_party/.venv/bin/python"),
 	}
 }
 
@@ -43,8 +75,51 @@ func (l *loader) env(key, fallback string) string {
 	if v == "" {
 		v = fallback
 	}
+	l.note(key, v)
+	return v
+}
+
+func (l *loader) secret(key string) string {
+	v := os.Getenv(key)
+	shown := "(unset)"
+	if v != "" {
+		shown = "(set)"
+	}
+	l.note(key, shown)
+	return v
+}
+
+func (l *loader) duration(key string, fallback time.Duration) time.Duration {
+	raw := l.env(key, fallback.String())
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		l.warn(key, raw, fallback.String())
+		return fallback
+	}
+	return d
+}
+
+func (l *loader) portRange(key string, fallbackMin, fallbackMax int) (int, int) {
+	fallback := fmt.Sprintf("%d-%d", fallbackMin, fallbackMax)
+	raw := l.env(key, fallback)
+	lo, hi, ok := strings.Cut(raw, "-")
+	minPort, errMin := strconv.Atoi(lo)
+	maxPort, errMax := strconv.Atoi(hi)
+	if !ok || errMin != nil || errMax != nil || minPort < 1 || maxPort > 65535 || minPort > maxPort {
+		l.warn(key, raw, fallback)
+		return fallbackMin, fallbackMax
+	}
+	return minPort, maxPort
+}
+
+func (l *loader) note(key, v string) {
 	if l.record {
 		l.vars = append(l.vars, Var{Name: key, Value: v})
 	}
-	return v
+}
+
+func (l *loader) warn(key, raw, fallback string) {
+	if !l.record {
+		slog.Warn("malformed variable, using default", "var", key, "value", raw, "default", fallback)
+	}
 }
