@@ -1,0 +1,12 @@
+version: "2"
+
+# `golangci-lint run` reports gofmt diffs as findings; `golangci-lint fmt` applies them.
+formatters:
+  enable:
+    - gofmt
+
+linters:
+  exclusions:
+    # Silences errcheck on unactionable returns (deferred Close, fmt.Print*).
+    presets:
+      - std-error-handling

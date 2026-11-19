@@ -1,0 +1,45 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+
+	"github.com/urfave/cli/v3"
+
+	"github.com/BloomyInDev/ilots-manager/internal/config"
+)
+
+func main() {
+	cfg := config.Load()
+
+	cmd := &cli.Command{
+		Name:  "ilots-manager",
+		Usage: "host generated Archipelago multiworlds, one MultiServer.py per room",
+		// Bare invocation (no subcommand) runs the server.
+		Action: func(ctx context.Context, _ *cli.Command) error { return serve(cfg) },
+		Commands: []*cli.Command{
+			{
+				Name:   "serve",
+				Usage:  "run the HTTP server",
+				Action: func(ctx context.Context, _ *cli.Command) error { return serve(cfg) },
+			},
+			{
+				Name:  "config",
+				Usage: "inspect the configuration",
+				Commands: []*cli.Command{
+					{
+						Name:   "print",
+						Usage:  "list every ILOTS_* variable with the value it resolves to",
+						Action: func(ctx context.Context, _ *cli.Command) error { return configPrint() },
+					},
+				},
+			},
+		},
+	}
+
+	if err := cmd.Run(context.Background(), os.Args); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}

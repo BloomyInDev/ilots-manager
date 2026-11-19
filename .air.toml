@@ -1,0 +1,23 @@
+# air live-reload config (dev only). Run via `go tool air` or `make dev`.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -o ./tmp/ilots-manager ./cmd/server"
+bin = "./tmp/ilots-manager"
+args_bin = ["serve"]
+include_ext = ["go", "mod", "sql", "templ"]
+include_dir = ["cmd", "internal", "migrations"]
+exclude_regex = ["_test.go", "_templ.go"]
+stop_on_error = true
+delay = 300
+# Graceful stop instead of air's default SIGKILL, so the server can stop its rooms.
+send_interrupt = true
+kill_delay = "3s"
+
+[log]
+main_only = false
+time = false
+
+[misc]
+clean_on_exit = true
