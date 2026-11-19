@@ -17,8 +17,7 @@ func testRunner(t *testing.T) *Runner {
 	if _, err := os.Stat(python); err != nil {
 		t.Skip("no Archipelago venv; run make archipelago")
 	}
-	abs, _ := filepath.Abs(python)
-	return &Runner{Python: abs, Archipelago: "../../../third_party/archipelago", BindHost: "127.0.0.1",
+	return &Runner{Python: python, Archipelago: "../../../third_party/archipelago", BindHost: "127.0.0.1",
 		IdleShutdown: time.Hour, ReadyTimeout: 30 * time.Second}
 }
 

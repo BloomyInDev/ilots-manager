@@ -91,7 +91,9 @@ func (r *Runner) startLocked(room Room) (*proc, error) {
 }
 
 func (r *Runner) start(room Room) (*proc, error) {
-	paths := map[string]*string{"seed": &room.Seed, "log": &room.LogFile}
+	// exec resolves a relative program path against cmd.Dir, not against our working directory.
+	python, archipelago := r.Python, r.Archipelago
+	paths := map[string]*string{"seed": &room.Seed, "log": &room.LogFile, "python": &python, "archipelago": &archipelago}
 	for name, path := range paths {
 		abs, err := filepath.Abs(*path)
 		if err != nil {
@@ -115,8 +117,8 @@ func (r *Runner) start(room Room) (*proc, error) {
 		args = append(args, "--password", room.Password)
 	}
 
-	cmd := exec.Command(r.Python, args...)
-	cmd.Dir = r.Archipelago
+	cmd := exec.Command(python, args...)
+	cmd.Dir = archipelago
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	// Own process group: a Ctrl-C in the dev terminal must not reach rooms before Stop does.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

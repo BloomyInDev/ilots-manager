@@ -17,7 +17,7 @@ import (
 
 func testService(t *testing.T) *Service {
 	t.Helper()
-	python, _ := filepath.Abs("../../../third_party/.venv/bin/python")
+	python := "../../../third_party/.venv/bin/python"
 	if _, err := os.Stat(python); err != nil {
 		t.Skip("no Archipelago venv; run make archipelago")
 	}
