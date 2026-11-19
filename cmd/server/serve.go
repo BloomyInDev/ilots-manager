@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,23 +12,52 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-
+	"github.com/bloomyindev/ilots-manager/internal/assets"
 	"github.com/bloomyindev/ilots-manager/internal/config"
+	"github.com/bloomyindev/ilots-manager/internal/db"
+	"github.com/bloomyindev/ilots-manager/internal/handlers"
+	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
+	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
+	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 )
 
-// serve runs until SIGINT/SIGTERM/SIGQUIT, then drains in-flight requests.
+// serve runs until SIGINT/SIGTERM/SIGQUIT, then stops every room so each one saves.
 // SIGQUIT is caught because Go's default for it looks like a crash under a container runtime.
 func serve(cfg config.Config) error {
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(middleware.Recoverer)
-	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("ok\n"))
-	})
+	if cfg.AdminPassword == "" {
+		return errors.New("ILOTS_ADMIN_PASSWORD is not set: nobody could log in to create a room")
+	}
+	if err := os.MkdirAll(cfg.RoomsDir(), 0o700); err != nil {
+		return err
+	}
+	database, err := db.Open(cfg.DBPath())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = database.Close() }()
 
-	srv := &http.Server{Addr: cfg.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
+	authSvc, err := auth.New(cfg.AdminPassword, cfg.SecureCookies)
+	if err != nil {
+		return err
+	}
+	run := &runner.Runner{Python: cfg.Python, Archipelago: cfg.Archipelago, BindHost: cfg.BindHost,
+		IdleShutdown: cfg.IdleShutdown, ReadyTimeout: 30 * time.Second}
+	defer run.StopAll(15 * time.Second)
+
+	static, err := fs.Sub(assets.Static, "static")
+	if err != nil {
+		return fmt.Errorf("mount static assets: %w", err)
+	}
+	h := &handlers.Handlers{
+		Rooms: &rooms.Service{DB: database, Runner: run, Dir: cfg.RoomsDir(),
+			Exporter: apexport.Exporter{Python: cfg.Python, Archipelago: cfg.Archipelago},
+			PortMin:  cfg.PortMin, PortMax: cfg.PortMax},
+		Auth:   authSvc,
+		Config: cfg,
+	}
+
+	srv := &http.Server{Addr: cfg.Addr, Handler: h.Router(static), ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
 	defer stop()

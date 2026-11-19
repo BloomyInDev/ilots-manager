@@ -1,0 +1,32 @@
+package handlers
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/a-h/templ"
+
+	"github.com/bloomyindev/ilots-manager/internal/config"
+	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
+)
+
+type Handlers struct {
+	Rooms  *rooms.Service
+	Auth   *auth.Service
+	Config config.Config
+}
+
+func render(w http.ResponseWriter, r *http.Request, status int, c templ.Component) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := c.Render(r.Context(), w); err != nil {
+		slog.Error("render", "path", r.URL.Path, "err", err)
+	}
+}
+
+// fail logs the cause and shows a generic page: error text can carry paths and stderr.
+func fail(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}

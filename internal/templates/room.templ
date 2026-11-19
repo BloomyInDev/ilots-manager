@@ -1,0 +1,103 @@
+package templates
+
+import (
+	"net/url"
+	"strconv"
+
+	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
+)
+
+type RoomView struct {
+	Room    models.Room
+	Slots   []models.Slot
+	Files   []rooms.File
+	Address string
+	Running bool
+	// WakeError is why the server could not be started, shown instead of the connect box.
+	WakeError string
+	Admin     bool
+	Spoiler   string
+}
+
+func fileURL(roomID, name string) templ.SafeURL {
+	return templ.SafeURL("/rooms/" + roomID + "/files/" + url.PathEscape(name))
+}
+
+templ RoomLocked(room models.Room, wrong bool) {
+	@Layout(room.Name, false) {
+		<div class="columns is-centered">
+			<div class="column is-4">
+				<h1 class="title">{ room.Name }</h1>
+				<form method="post" action={ templ.SafeURL("/rooms/" + room.ID + "/unlock") } class="box">
+					if wrong {
+						<p class="notification is-danger is-light">Wrong password.</p>
+					}
+					<div class="field">
+						<label class="label" for="password">Room password</label>
+						<div class="control">
+							<input class="input" type="password" id="password" name="password" required autofocus/>
+						</div>
+					</div>
+					<button class="button is-primary" type="submit">Enter</button>
+				</form>
+			</div>
+		</div>
+	}
+}
+
+templ RoomPage(v RoomView) {
+	@Layout(v.Room.Name, v.Admin) {
+		<h1 class="title">
+			{ v.Room.Name }
+			@statusTag(v.Running)
+		</h1>
+		<p class="subtitle is-6">Archipelago { v.Room.APVersion } · seed { v.Room.SeedName }</p>
+		if v.WakeError != "" {
+			<p class="notification is-danger is-light">The server could not start: { v.WakeError }</p>
+		} else {
+			<div class="box">
+				<p class="heading">Connect to</p>
+				<p class="is-size-4 connect-address">{ v.Address }</p>
+				if v.Room.Password != "" {
+					<p class="help">Your client asks for the room password: the same one as this page.</p>
+				}
+			</div>
+		}
+		<h2 class="subtitle">Players</h2>
+		<table class="table is-fullwidth">
+			<thead>
+				<tr><th>#</th><th>Slot</th><th>Game</th></tr>
+			</thead>
+			<tbody>
+				for _, s := range v.Slots {
+					<tr>
+						<td>{ strconv.Itoa(s.Slot) }</td>
+						<td>{ s.Name }</td>
+						<td>{ s.Game }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if len(v.Files) > 0 {
+			<h2 class="subtitle">Downloads</h2>
+			<ul class="block">
+				for _, f := range v.Files {
+					<li><a href={ fileURL(v.Room.ID, f.Name) } download>{ f.Name }</a></li>
+				}
+			</ul>
+		}
+		if v.Admin {
+			<div class="box">
+				<h2 class="subtitle">Owner</h2>
+				if v.Spoiler != "" {
+					<p class="block"><a href={ fileURL(v.Room.ID, v.Spoiler) }>Spoiler log</a></p>
+				}
+				<form method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/delete") }
+					onsubmit="return confirm('Delete this room and its progress for good?')">
+					<button class="button is-danger is-outlined" type="submit">Delete room</button>
+				</form>
+			</div>
+		}
+	}
+}

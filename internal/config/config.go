@@ -25,6 +25,9 @@ type Config struct {
 	IdleShutdown time.Duration
 	Archipelago  string
 	Python       string
+	// SecureCookies marks cookies Secure. Browsers treat localhost as secure, so only plain HTTP
+	// over a LAN address needs it off.
+	SecureCookies bool
 }
 
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
@@ -67,6 +70,7 @@ func (l *loader) load() Config {
 		IdleShutdown:  l.duration("ILOTS_IDLE_SHUTDOWN", 2*time.Hour),
 		Archipelago:   l.env("ILOTS_ARCHIPELAGO", "third_party/archipelago"),
 		Python:        l.env("ILOTS_PYTHON", "third_party/.venv/bin/python"),
+		SecureCookies: l.boolean("ILOTS_SECURE_COOKIES", true),
 	}
 }
 
@@ -97,6 +101,16 @@ func (l *loader) duration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
+}
+
+func (l *loader) boolean(key string, fallback bool) bool {
+	raw := l.env(key, strconv.FormatBool(fallback))
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		l.warn(key, raw, strconv.FormatBool(fallback))
+		return fallback
+	}
+	return v
 }
 
 func (l *loader) portRange(key string, fallbackMin, fallbackMax int) (int, int) {

@@ -1,0 +1,34 @@
+package templates
+
+templ Layout(title string, admin bool) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<title>{ title } · ilots-manager</title>
+			<link rel="stylesheet" href="/static/css/style.css"/>
+		</head>
+		<body>
+			<nav class="navbar has-shadow" aria-label="main navigation">
+				<div class="navbar-brand">
+					<a class="navbar-item" href="/"><strong>ilots-manager</strong></a>
+				</div>
+				if admin {
+					<div class="navbar-end">
+						<div class="navbar-item">
+							<form method="post" action="/logout">
+								<button class="button is-small" type="submit">Log out</button>
+							</form>
+						</div>
+					</div>
+				}
+			</nav>
+			<section class="section">
+				<div class="container">
+					{ children... }
+				</div>
+			</section>
+		</body>
+	</html>
+}

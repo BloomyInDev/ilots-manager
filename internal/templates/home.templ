@@ -1,0 +1,76 @@
+package templates
+
+import (
+	"strconv"
+
+	"github.com/bloomyindev/ilots-manager/internal/models"
+)
+
+type RoomRow struct {
+	Room    models.Room
+	Running bool
+}
+
+templ Home(rooms []RoomRow, uploadError string) {
+	@Layout("Rooms", true) {
+		<h1 class="title">Rooms</h1>
+		<div class="box">
+			<h2 class="subtitle">New room</h2>
+			if uploadError != "" {
+				<p class="notification is-danger is-light">{ uploadError }</p>
+			}
+			<form method="post" action="/rooms" enctype="multipart/form-data">
+				<div class="field">
+					<label class="label" for="name">Name</label>
+					<div class="control">
+						<input class="input" type="text" id="name" name="name" required maxlength="100"/>
+					</div>
+				</div>
+				<div class="field">
+					<label class="label" for="password">Password</label>
+					<div class="control">
+						<input class="input" type="text" id="password" name="password" autocomplete="off"/>
+					</div>
+					<p class="help">Players need it for both this site and their game client. Leave empty for an open room.</p>
+				</div>
+				<div class="field">
+					<label class="label" for="seed">Generated multiworld</label>
+					<div class="control">
+						<input class="input" type="file" id="seed" name="seed" accept=".zip,.archipelago" required/>
+					</div>
+					<p class="help">The <code>AP_*.zip</code> from Generate, or its <code>.archipelago</code> file.</p>
+				</div>
+				<button class="button is-primary" type="submit">Create room</button>
+			</form>
+		</div>
+		if len(rooms) == 0 {
+			<p>No rooms yet.</p>
+		} else {
+			<table class="table is-fullwidth is-hoverable">
+				<thead>
+					<tr><th>Name</th><th>Port</th><th>Status</th><th>Created</th></tr>
+				</thead>
+				<tbody>
+					for _, row := range rooms {
+						<tr>
+							<td><a href={ templ.SafeURL("/rooms/" + row.Room.ID) }>{ row.Room.Name }</a></td>
+							<td>{ strconv.Itoa(row.Room.Port) }</td>
+							<td>
+								@statusTag(row.Running)
+							</td>
+							<td>{ row.Room.CreatedAt.Format("2006-01-02 15:04") }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		}
+	}
+}
+
+templ statusTag(running bool) {
+	if running {
+		<span class="tag is-success">running</span>
+	} else {
+		<span class="tag">asleep</span>
+	}
+}

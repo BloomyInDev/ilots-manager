@@ -1,0 +1,11 @@
+@import "https://cdn.jsdelivr.net/npm/bulma@1.0.4/css/bulma.min.css";
+
+.connect-address {
+	font-family: var(--bulma-code-family);
+	user-select: all;
+}
+
+.table td.actions {
+	text-align: right;
+	white-space: nowrap;
+}

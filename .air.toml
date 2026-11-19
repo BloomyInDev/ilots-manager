@@ -3,7 +3,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-cmd = "go build -o ./tmp/ilots-manager ./cmd/server"
+# templ generate first: an edited .templ must regenerate before the compiler sees it.
+cmd = "go tool templ generate && go build -o ./tmp/ilots-manager ./cmd/server"
 bin = "./tmp/ilots-manager"
 args_bin = ["serve"]
 include_ext = ["go", "mod", "sql", "templ"]

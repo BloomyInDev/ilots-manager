@@ -1,0 +1,23 @@
+package templates
+
+templ Login(wrong bool) {
+	@Layout("Log in", false) {
+		<div class="columns is-centered">
+			<div class="column is-4">
+				<h1 class="title">Log in</h1>
+				<form method="post" action="/login" class="box">
+					if wrong {
+						<p class="notification is-danger is-light">Wrong password.</p>
+					}
+					<div class="field">
+						<label class="label" for="password">Owner password</label>
+						<div class="control">
+							<input class="input" type="password" id="password" name="password" required autofocus/>
+						</div>
+					</div>
+					<button class="button is-primary" type="submit">Log in</button>
+				</form>
+			</div>
+		</div>
+	}
+}

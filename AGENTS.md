@@ -37,7 +37,8 @@ reader make a wrong change? If they would just have to read the code, delete it.
 ## Commands
 
 ```
-make build    # CGO_ENABLED=0 go build -> bin/ilots-manager
+make generate # templ -> *_templ.go; gitignored, so a fresh checkout needs it first
+make build    # generate + CGO_ENABLED=0 go build -> bin/ilots-manager
 make run      # build + run
 make dev      # go tool air: rebuild and restart on change
 make test     # go test ./...

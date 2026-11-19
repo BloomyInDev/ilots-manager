@@ -11,10 +11,14 @@ AP_PYTHON := 3.13
 AP_DIR := third_party/archipelago
 AP_VENV := third_party/.venv
 
-.PHONY: build run dev test lint clean archipelago
+.PHONY: generate build run dev test lint clean archipelago
+
+## generate: templ -> *_templ.go (gitignored, so a fresh checkout needs it before any go command)
+generate:
+	go tool templ generate
 
 ## build: compile the Go binary
-build:
+build: generate
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN) $(PKG)
 
 ## run: build and run the binary
@@ -26,11 +30,11 @@ dev:
 	go tool air
 
 ## test: run the Go test suite
-test:
+test: generate
 	go test ./...
 
 ## lint: golangci-lint, gofmt included
-lint:
+lint: generate
 	golangci-lint run
 
 ## archipelago: check out the pinned Archipelago and install its requirements in $(AP_VENV).

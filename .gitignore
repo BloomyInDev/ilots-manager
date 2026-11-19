@@ -5,3 +5,4 @@
 *.db-shm
 *.db-wal
 /third_party/.venv/
+*_templ.go
