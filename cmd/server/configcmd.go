@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/BloomyInDev/ilots-manager/internal/config"
+	"github.com/bloomyindev/ilots-manager/internal/config"
 )
 
 func configPrint() error {

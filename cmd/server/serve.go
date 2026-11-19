@@ -13,7 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/BloomyInDev/ilots-manager/internal/config"
+	"github.com/bloomyindev/ilots-manager/internal/config"
 )
 
 // serve runs until SIGINT/SIGTERM/SIGQUIT, then drains in-flight requests.

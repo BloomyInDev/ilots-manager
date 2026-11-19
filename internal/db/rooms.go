@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/BloomyInDev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
 var (

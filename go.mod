@@ -1,4 +1,4 @@
-module github.com/BloomyInDev/ilots-manager
+module github.com/bloomyindev/ilots-manager
 
 go 1.27.4
 

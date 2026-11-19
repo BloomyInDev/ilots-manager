@@ -10,7 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	sqlite "modernc.org/sqlite"
 
-	"github.com/BloomyInDev/ilots-manager/migrations"
+	"github.com/bloomyindev/ilots-manager/migrations"
 )
 
 // DB keeps writes on a single connection so SQLite never returns SQLITE_BUSY between our own writers.

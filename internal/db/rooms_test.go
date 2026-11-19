@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BloomyInDev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
 func openTest(t *testing.T) *DB {
