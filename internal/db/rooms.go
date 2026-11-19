@@ -1,0 +1,108 @@
+package db
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/BloomyInDev/ilots-manager/internal/models"
+)
+
+var (
+	ErrNotFound  = errors.New("not found")
+	ErrIDTaken   = errors.New("room id already taken")
+	ErrPortTaken = errors.New("port already taken")
+)
+
+type roomRow struct {
+	models.Room
+	CreatedAtUnix int64 `db:"created_at"`
+}
+
+func (r roomRow) model() models.Room {
+	room := r.Room
+	room.CreatedAt = time.Unix(r.CreatedAtUnix, 0)
+	return room
+}
+
+func (db *DB) CreateRoom(room models.Room, slots []models.Slot) (err error) {
+	tx, err := db.write.Beginx()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	_, err = tx.Exec(`INSERT INTO rooms (id, name, password, server_password, port, seed_name, ap_version, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		room.ID, room.Name, room.Password, room.ServerPassword, room.Port, room.SeedName, room.APVersion,
+		room.CreatedAt.Unix())
+	switch sqliteCode(err) {
+	case sqliteConstraintPrimaryKey:
+		return ErrIDTaken
+	case sqliteConstraintUnique:
+		return ErrPortTaken
+	}
+	if err != nil {
+		return fmt.Errorf("insert room: %w", err)
+	}
+
+	for _, s := range slots {
+		if _, err = tx.Exec(`INSERT INTO slots (room_id, slot, name, game, type) VALUES (?, ?, ?, ?, ?)`,
+			room.ID, s.Slot, s.Name, s.Game, s.Type); err != nil {
+			return fmt.Errorf("insert slot %d: %w", s.Slot, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func (db *DB) Room(id string) (models.Room, error) {
+	var row roomRow
+	err := db.read.Get(&row, `SELECT * FROM rooms WHERE id = ?`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.Room{}, ErrNotFound
+	}
+	if err != nil {
+		return models.Room{}, err
+	}
+	return row.model(), nil
+}
+
+func (db *DB) Rooms() ([]models.Room, error) {
+	var rows []roomRow
+	if err := db.read.Select(&rows, `SELECT * FROM rooms ORDER BY created_at DESC`); err != nil {
+		return nil, err
+	}
+	rooms := make([]models.Room, len(rows))
+	for i, r := range rows {
+		rooms[i] = r.model()
+	}
+	return rooms, nil
+}
+
+func (db *DB) Slots(roomID string) ([]models.Slot, error) {
+	var slots []models.Slot
+	err := db.read.Select(&slots, `SELECT slot, name, game, type FROM slots WHERE room_id = ? ORDER BY slot`, roomID)
+	return slots, err
+}
+
+func (db *DB) UsedPorts() ([]int, error) {
+	var ports []int
+	err := db.read.Select(&ports, `SELECT port FROM rooms`)
+	return ports, err
+}
+
+func (db *DB) DeleteRoom(id string) error {
+	res, err := db.write.Exec(`DELETE FROM rooms WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

@@ -1,0 +1,21 @@
+package models
+
+import "time"
+
+type Room struct {
+	ID             string    `db:"id"`
+	Name           string    `db:"name"`
+	Password       string    `db:"password"`
+	ServerPassword string    `db:"server_password"`
+	Port           int       `db:"port"`
+	SeedName       string    `db:"seed_name"`
+	APVersion      string    `db:"ap_version"`
+	CreatedAt      time.Time `db:"-"`
+}
+
+type Slot struct {
+	Slot int    `db:"slot"`
+	Name string `db:"name"`
+	Game string `db:"game"`
+	Type string `db:"type"`
+}
