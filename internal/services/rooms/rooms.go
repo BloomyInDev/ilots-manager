@@ -1,0 +1,259 @@
+// Package rooms turns an uploaded seed into a hosted room: files on disk, rows in the DB, a process.
+package rooms
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/db"
+	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
+	"github.com/bloomyindev/ilots-manager/internal/services/runner"
+)
+
+var (
+	ErrNotAMultiworld = errors.New("not a generated Archipelago multiworld")
+	ErrNoFreePort     = errors.New("every port in the range is taken")
+	ErrNoSuchFile     = errors.New("no such file in this room")
+)
+
+type Service struct {
+	DB       *db.DB
+	Exporter apexport.Exporter
+	Runner   *runner.Runner
+	Dir      string
+	PortMin  int
+	PortMax  int
+
+	// createMu spans picking a port and inserting the room, so two uploads never pick the same one.
+	createMu sync.Mutex
+}
+
+// File is a download players need, such as a patch, read from inside the uploaded zip.
+type File struct {
+	Name string
+	Size uint64
+}
+
+// Create takes ext from the uploaded name: MultiServer picks its reader from the extension.
+func (s *Service) Create(ctx context.Context, name, password, ext string, upload io.Reader) (models.Room, error) {
+	ext = strings.ToLower(ext)
+	if ext != ".zip" && ext != ".archipelago" {
+		return models.Room{}, ErrNotAMultiworld
+	}
+
+	id, err := randomString(8)
+	if err != nil {
+		return models.Room{}, err
+	}
+	dir := s.roomDir(id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return models.Room{}, err
+	}
+	room, err := s.create(ctx, id, name, password, filepath.Join(dir, "seed"+ext), upload)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+	}
+	return room, err
+}
+
+func (s *Service) create(ctx context.Context, id, name, password, seed string, upload io.Reader) (models.Room, error) {
+	if err := writeFile(seed, upload); err != nil {
+		return models.Room{}, err
+	}
+	md, err := s.Exporter.Multidata(ctx, seed)
+	if err != nil {
+		return models.Room{}, fmt.Errorf("%w: %v", ErrNotAMultiworld, err)
+	}
+	serverPassword, err := randomString(16)
+	if err != nil {
+		return models.Room{}, err
+	}
+
+	slots := make([]models.Slot, len(md.Slots))
+	for i, sl := range md.Slots {
+		slots[i] = models.Slot{Slot: sl.Slot, Name: sl.Name, Game: sl.Game, Type: sl.Type}
+	}
+
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
+	port, err := s.freePort()
+	if err != nil {
+		return models.Room{}, err
+	}
+	room := models.Room{ID: id, Name: name, Password: password, ServerPassword: serverPassword, Port: port,
+		SeedName: md.SeedName, APVersion: md.VersionString(), CreatedAt: time.Now()}
+	if err := s.DB.CreateRoom(room, slots); err != nil {
+		return models.Room{}, err
+	}
+	return room, nil
+}
+
+func (s *Service) freePort() (int, error) {
+	used, err := s.DB.UsedPorts()
+	if err != nil {
+		return 0, err
+	}
+	for port := s.PortMin; port <= s.PortMax; port++ {
+		if !slices.Contains(used, port) {
+			return port, nil
+		}
+	}
+	return 0, ErrNoFreePort
+}
+
+func (s *Service) Room(id string) (models.Room, []models.Slot, error) {
+	room, err := s.DB.Room(id)
+	if err != nil {
+		return models.Room{}, nil, err
+	}
+	slots, err := s.DB.Slots(id)
+	return room, slots, err
+}
+
+func (s *Service) List() ([]models.Room, error) { return s.DB.Rooms() }
+
+func (s *Service) Running(id string) bool { return s.Runner.Running(id) }
+
+func (s *Service) Wake(ctx context.Context, room models.Room) error {
+	seed, err := s.seedPath(room.ID)
+	if err != nil {
+		return err
+	}
+	return s.Runner.Ensure(ctx, runner.Room{ID: room.ID, Port: room.Port, Password: room.Password,
+		ServerPassword: room.ServerPassword, Seed: seed, LogFile: filepath.Join(s.roomDir(room.ID), "server.log")})
+}
+
+// Delete removes the folder last: if the row cannot go, the room stays whole rather than half gone.
+func (s *Service) Delete(id string) error {
+	s.Runner.Stop(id, 10*time.Second)
+	if err := s.DB.DeleteRoom(id); err != nil {
+		return err
+	}
+	return os.RemoveAll(s.roomDir(id))
+}
+
+// Files lists the zip's player downloads. The spoiler is left out: only the owner may read it.
+func (s *Service) Files(id string) ([]File, error) {
+	zr, err := s.openZip(id)
+	if err != nil || zr == nil {
+		return nil, err
+	}
+	defer zr.Close()
+
+	var files []File
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() || isServerOnly(f.Name) {
+			continue
+		}
+		files = append(files, File{Name: f.Name, Size: f.UncompressedSize64})
+	}
+	return files, nil
+}
+
+// OpenFile serves one entry of the zip by name; spoiler says whether the caller may read the spoiler.
+func (s *Service) OpenFile(id, name string, spoiler bool) (io.ReadCloser, error) {
+	if strings.HasSuffix(name, ".archipelago") || (isSpoiler(name) && !spoiler) {
+		return nil, ErrNoSuchFile
+	}
+	zr, err := s.openZip(id)
+	if err != nil {
+		return nil, err
+	}
+	if zr == nil {
+		return nil, ErrNoSuchFile
+	}
+	for _, f := range zr.File {
+		if f.Name == name {
+			rc, err := f.Open()
+			if err != nil {
+				zr.Close()
+				return nil, err
+			}
+			return readCloser{rc, zr}, nil
+		}
+	}
+	zr.Close()
+	return nil, ErrNoSuchFile
+}
+
+func (s *Service) SpoilerName(id string) string {
+	zr, err := s.openZip(id)
+	if err != nil || zr == nil {
+		return ""
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if isSpoiler(f.Name) {
+			return f.Name
+		}
+	}
+	return ""
+}
+
+// openZip returns nil, nil for a room uploaded as a bare .archipelago: it has no downloads.
+func (s *Service) openZip(id string) (*zip.ReadCloser, error) {
+	seed, err := s.seedPath(id)
+	if err != nil || filepath.Ext(seed) != ".zip" {
+		return nil, err
+	}
+	return zip.OpenReader(seed)
+}
+
+func (s *Service) seedPath(id string) (string, error) {
+	for _, ext := range []string{".zip", ".archipelago"} {
+		p := filepath.Join(s.roomDir(id), "seed"+ext)
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("room %s has no seed on disk", id)
+}
+
+func (s *Service) roomDir(id string) string { return filepath.Join(s.Dir, id) }
+
+func isSpoiler(name string) bool { return strings.HasSuffix(name, "_Spoiler.txt") }
+
+func isServerOnly(name string) bool {
+	return strings.HasSuffix(name, ".archipelago") || isSpoiler(name)
+}
+
+type readCloser struct {
+	io.ReadCloser
+	zip *zip.ReadCloser
+}
+
+func (r readCloser) Close() error { return errors.Join(r.ReadCloser.Close(), r.zip.Close()) }
+
+func writeFile(path string, src io.Reader) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, src); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+var idEncoding = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
+
+func randomString(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return idEncoding.EncodeToString(b)[:n], nil
+}
