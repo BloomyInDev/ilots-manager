@@ -4,4 +4,4 @@
 *.db
 *.db-shm
 *.db-wal
-/vendor/.venv/
+/third_party/.venv/

@@ -1,7 +1,7 @@
 """Print an Archipelago file as JSON on stdout.
 
 Run it with Archipelago's own interpreter, so its classes can be unpickled:
-    vendor/.venv/bin/python tools/ap-export/ap_export.py --archipelago vendor/archipelago multidata seed.zip
+    third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago multidata seed.zip
 """
 
 import argparse

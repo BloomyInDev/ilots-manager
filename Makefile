@@ -8,8 +8,8 @@ LDFLAGS := -s -w
 
 # Archipelago 0.6.8 refuses Python 3.14 and later.
 AP_PYTHON := 3.13
-AP_DIR := vendor/archipelago
-AP_VENV := vendor/.venv
+AP_DIR := third_party/archipelago
+AP_VENV := third_party/.venv
 
 .PHONY: build run dev test lint clean archipelago
 
