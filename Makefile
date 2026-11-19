@@ -34,12 +34,14 @@ lint:
 	golangci-lint run
 
 ## archipelago: check out the pinned Archipelago and install its requirements in $(AP_VENV).
-## pip is needed because Archipelago's ModuleUpdate shells out to it.
+## One resolution over every requirements file, so the core pins hold; ModuleUpdate.py
+## installs file by file and can leave a world's dependency above a core pin. The last line
+## is the check MultiServer runs at startup: it prompts on stdin, so it must pass here first.
 archipelago:
 	git submodule update --init --depth 1 $(AP_DIR)
 	test -x $(AP_VENV)/bin/python || uv venv --python $(AP_PYTHON) $(AP_VENV)
-	uv pip install --python $(AP_VENV)/bin/python pip
-	cd $(AP_DIR) && ../.venv/bin/python ModuleUpdate.py --yes </dev/null
+	uv pip install --python $(AP_VENV)/bin/python pip -r $(AP_DIR)/requirements.txt $(addprefix -r ,$(wildcard $(AP_DIR)/worlds/*/requirements.txt))
+	cd $(AP_DIR) && ../.venv/bin/python -W ignore -c 'import ModuleUpdate; ModuleUpdate.update()' </dev/null
 
 ## clean: remove build artifacts
 clean:
