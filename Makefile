@@ -11,7 +11,13 @@ AP_PYTHON := 3.13
 AP_DIR := third_party/archipelago
 AP_VENV := third_party/.venv
 
-.PHONY: generate build run dev test lint clean archipelago
+# make dev keeps its database, rooms and demo seed here, apart from make run's data/.
+DEV_DIR := .dev
+DEV_PASSWORD := $(or $(ILOTS_ADMIN_PASSWORD),dev)
+DEV_URL ?= http://127.0.0.1:8080
+DEV_SEED := $(DEV_DIR)/seed.zip
+
+.PHONY: generate build run dev dev-room test lint clean archipelago
 
 ## generate: templ -> *_templ.go (gitignored, so a fresh checkout needs it before any go command)
 generate:
@@ -25,9 +31,31 @@ build: generate
 run: build
 	./$(BIN)
 
-## dev: run the server under air, rebuilt and restarted on every change
+## dev: run the server under air, rebuilt and restarted on every change (css included).
+## Data in .dev/data, owner password "dev", plain-http cookies, localhost only;
+## any ILOTS_* you export wins.
+dev: export ILOTS_ADMIN_PASSWORD := $(DEV_PASSWORD)
+dev: export ILOTS_DATA ?= $(DEV_DIR)/data
+dev: export ILOTS_SECURE_COOKIES ?= false
+dev: export ILOTS_ADDR ?= 127.0.0.1:8080
 dev:
 	go tool air
+
+## dev-room: upload a demo room (4 players, no ROM needed) to the running make dev.
+## Set DEV_URL if the server is not on 127.0.0.1:8080.
+dev-room: $(DEV_SEED)
+	curl -fsS -c $(DEV_DIR)/cookies --form-string password=$(DEV_PASSWORD) -o /dev/null $(DEV_URL)/login
+	curl -fsS -b $(DEV_DIR)/cookies --form-string "name=Demo room" -F seed=@$(DEV_SEED) \
+		-o /dev/null -w 'Room: %{redirect_url}\n' $(DEV_URL)/rooms
+	rm -f $(DEV_DIR)/cookies
+
+# A fixed seed number, so every checkout gets the same multiworld.
+$(DEV_SEED): $(wildcard tools/dev/players/*.yaml)
+	rm -rf $(DEV_DIR)/gen && mkdir -p $(DEV_DIR)/gen
+	cd $(AP_DIR) && ../.venv/bin/python -W ignore Generate.py --seed 1 \
+		--player_files_path $(CURDIR)/tools/dev/players --outputpath $(CURDIR)/$(DEV_DIR)/gen </dev/null
+	mv $(DEV_DIR)/gen/AP_*.zip $@
+	rm -rf $(DEV_DIR)/gen
 
 ## test: run the Go test suite
 test: generate
