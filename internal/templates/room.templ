@@ -2,9 +2,12 @@ package templates
 
 import (
 	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 )
 
@@ -17,87 +20,233 @@ type RoomView struct {
 	// WakeError is why the server could not be started, shown instead of the connect box.
 	WakeError string
 	Admin     bool
-	Spoiler   string
+	States    map[int]observer.State
+}
+
+type ManageView struct {
+	Room    models.Room
+	Running bool
+	Spoiler string
+}
+
+// patchSlot matches the slot in a patch file name, as Generate writes it: AP_<seed>_P3_<name>.ext
+// or AP-<seed>-P3-<name>-<date>.zip.
+var patchSlot = regexp.MustCompile(`^AP[-_][^-_]+[-_]P(\d+)[-_]`)
+
+// splitFiles puts each player's patch on their row; anything without a slot is listed apart.
+func splitFiles(files []rooms.File) (map[int][]rooms.File, []rooms.File) {
+	perSlot := map[int][]rooms.File{}
+	var other []rooms.File
+	for _, f := range files {
+		if m := patchSlot.FindStringSubmatch(f.Name); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil {
+				perSlot[n] = append(perSlot[n], f)
+				continue
+			}
+		}
+		other = append(other, f)
+	}
+	return perSlot, other
+}
+
+// stateName drives the dot's look; a player at goal keeps their gold dot after leaving.
+func stateName(s observer.State) string {
+	switch {
+	case s.Goal:
+		return "goal"
+	case s.Online:
+		return "online"
+	}
+	return "offline"
+}
+
+func stateLabel(s observer.State) string {
+	switch {
+	case s.Goal && s.Online:
+		return "Goal, online"
+	case s.Goal:
+		return "Goal"
+	case s.Online:
+		return "Online"
+	}
+	return "Offline"
+}
+
+// splitAddress lets the address wrap before the port rather than inside it.
+func splitAddress(addr string) (string, string) {
+	if i := strings.LastIndex(addr, ":"); i > 0 {
+		return addr[:i], addr[i:]
+	}
+	return addr, ""
 }
 
 func fileURL(roomID, name string) templ.SafeURL {
 	return templ.SafeURL("/rooms/" + roomID + "/files/" + url.PathEscape(name))
 }
 
+templ island(slots []models.Slot, states map[int]observer.State) {
+	{{ a := layoutArchipelago(slots) }}
+	<svg
+		class="island"
+		viewBox={ a.ViewBox() }
+		role="img"
+		aria-label={ strconv.Itoa(len(slots)) + " players" }
+	>
+		<circle class="sea" r={ num(a.Half - 3) }></circle>
+		<g transform="translate(-100 -100)">
+			<path class="shallow" d="M101 40c29 1 55 21 56 55s-18 61-53 63-63-19-63-55 30-64 60-63z"></path>
+			<path class="land" d="M97 62c22-3 41 13 41 36s-13 41-36 43-41-11-42-34 15-42 37-45z"></path>
+			<path class="green" d="M96 78c12-1 22 7 22 19s-8 22-20 22-21-7-21-18 8-22 19-23z"></path>
+		</g>
+		for _, is := range a.Islets {
+			{{ st := states[is.Slot] }}
+			<g class="islet" data-slot={ strconv.Itoa(is.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) }>
+				<title>{ is.Label }</title>
+				<path class="land" d={ is.Path }></path>
+				<circle class="ripple" cx={ num(is.DotX) } cy={ num(is.DotY) } r="4"></circle>
+				<circle class="player" cx={ num(is.DotX) } cy={ num(is.DotY) } r="4"></circle>
+			</g>
+		}
+	</svg>
+}
+
+templ roomCrumbs(room models.Room) {
+	<nav class="crumbs"><a href="/">Rooms</a> / <a href={ templ.SafeURL("/rooms/" + room.ID) }>{ room.Name }</a></nav>
+}
+
 templ RoomLocked(room models.Room, wrong bool) {
 	@Layout(room.Name, false) {
-		<div class="columns is-centered">
-			<div class="column is-4">
-				<h1 class="title">{ room.Name }</h1>
-				<form method="post" action={ templ.SafeURL("/rooms/" + room.ID + "/unlock") } class="box">
-					if wrong {
-						<p class="notification is-danger is-light">Wrong password.</p>
-					}
-					<div class="field">
-						<label class="label" for="password">Room password</label>
-						<div class="control">
-							<input class="input" type="password" id="password" name="password" required autofocus/>
-						</div>
-					</div>
-					<button class="button is-primary" type="submit">Enter</button>
-				</form>
-			</div>
+		<div class="narrow">
+			<h1>{ room.Name }</h1>
+			<form class="panel stack" method="post" action={ templ.SafeURL("/rooms/" + room.ID + "/unlock") }>
+				if wrong {
+					<p class="alert" role="alert">Wrong password.</p>
+				}
+				<div class="field">
+					<label for="password">Room password</label>
+					<input type="password" id="password" name="password" required autofocus/>
+				</div>
+				<button class="btn" type="submit">Enter</button>
+			</form>
 		</div>
 	}
 }
 
 templ RoomPage(v RoomView) {
 	@Layout(v.Room.Name, v.Admin) {
-		<h1 class="title">
-			{ v.Room.Name }
-			@statusTag(v.Running)
-		</h1>
-		<p class="subtitle is-6">Archipelago { v.Room.APVersion } · seed { v.Room.SeedName }</p>
-		if v.WakeError != "" {
-			<p class="notification is-danger is-light">The server could not start: { v.WakeError }</p>
-		} else {
-			<div class="box">
-				<p class="heading">Connect to</p>
-				<p class="is-size-4 connect-address">{ v.Address }</p>
-				if v.Room.Password != "" {
-					<p class="help">Your client asks for the room password: the same one as this page.</p>
+		{{ perSlot, other := splitFiles(v.Files) }}
+		<div class="room-head">
+			if v.Admin {
+				<nav class="crumbs"><a href="/">Rooms</a></nav>
+			}
+			<h1>
+				{ v.Room.Name }
+				@statusTag(v.Running)
+			</h1>
+			<p class="muted">Archipelago { v.Room.APVersion } · seed { v.Room.SeedName }</p>
+		</div>
+		<div class="room-layout">
+			<aside class="sidebar">
+				<div class="map">
+					@island(v.Slots, v.States)
+				</div>
+				<section class="panel">
+					if v.WakeError != "" {
+						<p class="alert" role="alert">The server could not start: { v.WakeError }</p>
+					} else {
+						<p class="hint">Connect to</p>
+						{{ host, port := splitAddress(v.Address) }}
+						<p class="address">{ host }<wbr/>{ port }</p>
+						if v.Room.Password != "" {
+							<p class="hint">Your client asks for the room password: the same one as this page.</p>
+						}
+					}
+					if v.Admin {
+						<a class="btn btn-quiet sidebar-action" href={ templ.SafeURL("/rooms/" + v.Room.ID + "/manage") }>Manage room</a>
+					}
+				</section>
+			</aside>
+			<section class="panel players">
+				<h2>Players</h2>
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr><th>#</th><th>Player</th><th>Game</th><th>Status</th><th>Download</th><th><span class="sr-only">Tracker</span></th></tr>
+						</thead>
+						<tbody>
+							for _, s := range v.Slots {
+								{{ st := v.States[s.Slot] }}
+								<tr data-slot={ strconv.Itoa(s.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) }>
+									<td>{ strconv.Itoa(s.Slot) }</td>
+									<td>{ s.Name }</td>
+									<td>{ s.Game }</td>
+									<td><span class="pstatus">{ stateLabel(st) }</span></td>
+									<td>
+										for _, f := range perSlot[s.Slot] {
+											<a href={ fileURL(v.Room.ID, f.Name) } title={ f.Name } download>Patch</a>
+										}
+									</td>
+									<td class="actions">
+										<button class="btn btn-quiet btn-sm" type="button" disabled title="The tracker isn't built yet">Tracker</button>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				if len(other) > 0 {
+					<h2 class="other-downloads">Other downloads</h2>
+					<ul class="downloads">
+						for _, f := range other {
+							<li><a href={ fileURL(v.Room.ID, f.Name) } download>{ f.Name }</a></li>
+						}
+					</ul>
 				}
-			</div>
-		}
-		<h2 class="subtitle">Players</h2>
-		<table class="table is-fullwidth">
-			<thead>
-				<tr><th>#</th><th>Slot</th><th>Game</th></tr>
-			</thead>
-			<tbody>
-				for _, s := range v.Slots {
-					<tr>
-						<td>{ strconv.Itoa(s.Slot) }</td>
-						<td>{ s.Name }</td>
-						<td>{ s.Game }</td>
-					</tr>
-				}
-			</tbody>
-		</table>
-		if len(v.Files) > 0 {
-			<h2 class="subtitle">Downloads</h2>
-			<ul class="block">
-				for _, f := range v.Files {
-					<li><a href={ fileURL(v.Room.ID, f.Name) } download>{ f.Name }</a></li>
-				}
-			</ul>
-		}
-		if v.Admin {
-			<div class="box">
-				<h2 class="subtitle">Owner</h2>
-				if v.Spoiler != "" {
-					<p class="block"><a href={ fileURL(v.Room.ID, v.Spoiler) }>Spoiler log</a></p>
-				}
-				<form method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/delete") }
-					onsubmit="return confirm('Delete this room and its progress for good?')">
-					<button class="button is-danger is-outlined" type="submit">Delete room</button>
-				</form>
-			</div>
-		}
+			</section>
+		</div>
+		<script src="/static/js/players.js" defer></script>
+	}
+}
+
+templ RoomManage(v ManageView) {
+	@Layout("Manage "+v.Room.Name, true) {
+		<div class="room-head">
+			@roomCrumbs(v.Room)
+			<h1>Manage</h1>
+		</div>
+		<section class="panel">
+			<h2>Room</h2>
+			<dl class="facts">
+				<dt>Status</dt>
+				<dd>
+					@statusTag(v.Running)
+				</dd>
+				<dt>Port</dt>
+				<dd>{ strconv.Itoa(v.Room.Port) }</dd>
+				<dt>Archipelago</dt>
+				<dd>{ v.Room.APVersion }</dd>
+				<dt>Seed</dt>
+				<dd>{ v.Room.SeedName }</dd>
+				<dt>Spoiler log</dt>
+				<dd>
+					if v.Spoiler != "" {
+						<a href={ fileURL(v.Room.ID, v.Spoiler) }>{ v.Spoiler }</a>
+					} else {
+						<span class="muted">Not in this seed</span>
+					}
+				</dd>
+			</dl>
+		</section>
+		<section class="panel danger-zone">
+			<h2>Delete room</h2>
+			<p class="muted">Stops the server and removes the seed, the save and every file. Players lose their progress.</p>
+			<form
+				method="post"
+				action={ templ.SafeURL("/rooms/" + v.Room.ID + "/delete") }
+				onsubmit="return confirm('Delete this room and its progress for good?')"
+			>
+				<button class="btn btn-danger" type="submit">Delete room</button>
+			</form>
+		</section>
 	}
 }

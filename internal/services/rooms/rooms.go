@@ -19,6 +19,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
+	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 )
 
@@ -32,6 +33,7 @@ type Service struct {
 	DB       *db.DB
 	Exporter apexport.Exporter
 	Runner   *runner.Runner
+	Observer *observer.Observer
 	Dir      string
 	PortMin  int
 	PortMax  int
@@ -131,12 +133,25 @@ func (s *Service) Wake(ctx context.Context, room models.Room) error {
 	if err != nil {
 		return err
 	}
-	return s.Runner.Ensure(ctx, runner.Room{ID: room.ID, Port: room.Port, Password: room.Password,
+	err = s.Runner.Ensure(ctx, runner.Room{ID: room.ID, Port: room.Port, Password: room.Password,
 		ServerPassword: room.ServerPassword, Seed: seed, LogFile: filepath.Join(s.roomDir(room.ID), "server.log")})
+	if err != nil {
+		return err
+	}
+	slots, err := s.DB.Slots(room.ID)
+	if err != nil || len(slots) == 0 {
+		return err
+	}
+	s.Observer.Watch(observer.Room{ID: room.ID, Port: room.Port, Password: room.Password, SlotName: slots[0].Name})
+	return nil
 }
+
+// PlayerStates is nil while the room sleeps: nobody can be online then.
+func (s *Service) PlayerStates(id string) map[int]observer.State { return s.Observer.States(id) }
 
 // Delete removes the folder last: if the row cannot go, the room stays whole rather than half gone.
 func (s *Service) Delete(id string) error {
+	s.Observer.Forget(id)
 	s.Runner.Stop(id, 10*time.Second)
 	if err := s.DB.DeleteRoom(id); err != nil {
 		return err

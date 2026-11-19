@@ -12,6 +12,7 @@ import (
 
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
+	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 )
 
@@ -28,12 +29,16 @@ func testService(t *testing.T) *Service {
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	archipelago := "../../../third_party/archipelago"
+	run := &runner.Runner{Python: python, Archipelago: archipelago, BindHost: "127.0.0.1",
+		IdleShutdown: time.Hour, ReadyTimeout: 30 * time.Second}
+	obs := &observer.Observer{Alive: run.Running, Retry: time.Second}
+	t.Cleanup(obs.Close)
 	return &Service{
 		DB:       database,
 		Exporter: apexport.Exporter{Python: python, Archipelago: archipelago},
-		Runner: &runner.Runner{Python: python, Archipelago: archipelago, BindHost: "127.0.0.1",
-			IdleShutdown: time.Hour, ReadyTimeout: 30 * time.Second},
-		Dir: filepath.Join(dir, "rooms"), PortMin: 41000, PortMax: 41001,
+		Runner:   run,
+		Observer: obs,
+		Dir:      filepath.Join(dir, "rooms"), PortMin: 41000, PortMax: 41001,
 	}
 }
 
