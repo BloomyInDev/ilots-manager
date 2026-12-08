@@ -84,6 +84,10 @@ func handleRoute() int32 {
 		Path string `json:"path"`
 	}
 	_ = json.Unmarshal(in, &req)
+	if req.Path == "/fail" {
+		pdk.SetErrorString("asked to fail")
+		return 1
+	}
 	html := string(in)
 	if key, ok := strings.CutPrefix(req.Path, "/kv/"); ok {
 		html = string(get(key))

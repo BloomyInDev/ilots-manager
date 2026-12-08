@@ -51,6 +51,49 @@ type Module struct {
 	compiled *extism.CompiledPlugin
 	// mu serializes calls, so a module's read-modify-write on its storage never interleaves.
 	mu sync.Mutex
+
+	statsMu sync.Mutex
+	stats   Stats
+}
+
+// recentErrors is how many failures a module's stats keep.
+const recentErrors = 20
+
+// Stats count a module's calls since startup.
+type Stats struct {
+	Calls, Failures int
+	// Busy is the time spent in calls.
+	Busy time.Duration
+	// Errors are the latest failures, newest first.
+	Errors []CallError
+}
+
+type CallError struct {
+	Time   time.Time
+	Room   string
+	Export string
+	Err    string
+}
+
+func (m *Module) Stats() Stats {
+	m.statsMu.Lock()
+	defer m.statsMu.Unlock()
+	st := m.stats
+	st.Errors = slices.Clone(st.Errors)
+	return st
+}
+
+func (m *Module) count(roomID, export string, took time.Duration, err error) {
+	m.statsMu.Lock()
+	defer m.statsMu.Unlock()
+	m.stats.Calls++
+	m.stats.Busy += took
+	if err == nil {
+		return
+	}
+	m.stats.Failures++
+	m.stats.Errors = slices.Insert(m.stats.Errors, 0, CallError{Time: time.Now(), Room: roomID, Export: export, Err: err.Error()})
+	m.stats.Errors = m.stats.Errors[:min(len(m.stats.Errors), recentErrors)]
 }
 
 type Host struct {
@@ -270,7 +313,9 @@ func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]
 	plugin.SetLogger(func(level extism.LogLevel, msg string) {
 		slog.Info("module log", "module", m.ID, "room", roomID, "level", level.String(), "msg", msg)
 	})
+	start := time.Now()
 	_, out, err := plugin.CallWithContext(ctx, export, data)
+	m.count(roomID, export, time.Since(start), err)
 	return out, err
 }
 

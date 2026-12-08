@@ -104,6 +104,17 @@ func (s *Service) RequireUser(next http.Handler) http.Handler {
 	})
 }
 
+// RequireAdmin answers 404 to anyone but an admin: to them the page doesn't exist.
+func (s *Service) RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, ok := UserFrom(r.Context()); !ok || !u.Admin {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // CanManage: the room's owner, or an admin.
 func (s *Service) CanManage(r *http.Request, room models.Room) bool {
 	u, ok := UserFrom(r.Context())

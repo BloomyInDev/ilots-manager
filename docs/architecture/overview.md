@@ -137,6 +137,8 @@ ABI v1, JSON in, JSON out:
   in a sleeping one. `now` is Unix milliseconds.
 - Each call runs in a fresh instance (about 5 ms for a Go module), so state lives in the kv only.
   Calls to one module are serialized and time out after 5 s.
+- `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
+  their calls, failures and average call time since startup, and each one's last 20 failures.
 - Turning a module on clears its kv for the room and replays the room's whole event log to it
   with `replay: true`; actions returned during a replay are dropped.
 

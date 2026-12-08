@@ -1,0 +1,107 @@
+package templates
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/services/modules"
+)
+
+type ModuleStats struct {
+	Module *modules.Module
+	Rooms  int
+	Stats  modules.Stats
+}
+
+func averageCall(st modules.Stats) string {
+	if st.Calls == 0 {
+		return "-"
+	}
+	return (st.Busy / time.Duration(st.Calls)).Round(10 * time.Microsecond).String()
+}
+
+func moduleExports(m *modules.Module) string {
+	var parts []string
+	if m.Panel {
+		parts = append(parts, "panel")
+	}
+	if m.Routes {
+		parts = append(parts, "routes")
+	}
+	if m.Tick > 0 {
+		parts = append(parts, "tick "+strconv.Itoa(m.Tick)+"s")
+	}
+	return strings.Join(parts, ", ")
+}
+
+templ AdminModules(rows []ModuleStats, dir string) {
+	@Layout("Modules") {
+		<div class="page-head">
+			<h1>Modules</h1>
+		</div>
+		if len(rows) == 0 {
+			<section class="panel empty">
+				<p>No module loaded: put <code>.wasm</code> files in <code>{ dir }</code> and restart.</p>
+			</section>
+		} else {
+			<p class="muted">Counts start at the last restart. Modules load from <code>{ dir }</code> at startup.</p>
+			<div class="table-wrap">
+				<table>
+					<thead>
+						<tr>
+							<th>Module</th>
+							<th>Events</th>
+							<th>Shows</th>
+							<th class="center">Rooms</th>
+							<th class="center">Calls</th>
+							<th class="center">Failures</th>
+							<th class="center">Average call</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, row := range rows {
+							<tr>
+								<td><strong>{ row.Module.Name }</strong> <span class="muted">{ row.Module.ID } { row.Module.Version }</span></td>
+								<td>{ strings.Join(row.Module.Events, ", ") }</td>
+								<td>{ moduleExports(row.Module) }</td>
+								<td class="center">{ strconv.Itoa(row.Rooms) }</td>
+								<td class="center">{ strconv.Itoa(row.Stats.Calls) }</td>
+								<td class="center">{ strconv.Itoa(row.Stats.Failures) }</td>
+								<td class="center">{ averageCall(row.Stats) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			for _, row := range rows {
+				if len(row.Stats.Errors) > 0 {
+					<section class="panel">
+						<h2>Latest failures of { row.Module.Name }</h2>
+						<div class="table-wrap">
+							<table>
+								<thead>
+									<tr><th>When</th><th>Room</th><th>Export</th><th>Error</th></tr>
+								</thead>
+								<tbody>
+									for _, e := range row.Stats.Errors {
+										<tr>
+											<td><time datetime={ e.Time.Format(time.RFC3339) }>{ e.Time.Format("Jan 2 15:04:05") }</time></td>
+											<td>
+												if e.Room != "" {
+													<a href={ templ.SafeURL("/rooms/" + e.Room) }>{ e.Room }</a>
+												}
+											</td>
+											<td><code>{ e.Export }</code></td>
+											<td><code>{ e.Err }</code></td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					</section>
+				}
+			}
+		}
+	}
+}

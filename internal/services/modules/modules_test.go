@@ -287,3 +287,16 @@ func TestViewer(t *testing.T) {
 		t.Errorf("route input = %s, err %v", resp.HTML, err)
 	}
 }
+
+func TestStats(t *testing.T) {
+	h, _, room, _ := setupProbe(t, nil)
+	before := h.Modules()[0].Stats()
+	if _, _, err := h.Route(context.Background(), room, "probe", Request{Path: "/fail"}); err == nil {
+		t.Fatal("the failing route did not fail")
+	}
+	st := h.Modules()[0].Stats()
+	if st.Calls != before.Calls+1 || st.Failures != 1 || len(st.Errors) != 1 ||
+		st.Errors[0].Room != "abc" || st.Errors[0].Export != "handle_route" || !strings.Contains(st.Errors[0].Err, "asked to fail") {
+		t.Errorf("stats = %+v", st)
+	}
+}

@@ -11,6 +11,22 @@ func (db *DB) EnabledModules(roomID string) ([]string, error) {
 	return mods, err
 }
 
+// ModuleRooms counts the rooms that enabled each module.
+func (db *DB) ModuleRooms() (map[string]int, error) {
+	var rows []struct {
+		Module string `db:"module"`
+		Rooms  int    `db:"rooms"`
+	}
+	if err := db.read.Select(&rows, `SELECT module, COUNT(*) AS rooms FROM room_modules GROUP BY module`); err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.Module] = r.Rooms
+	}
+	return out, nil
+}
+
 func (db *DB) EnableModule(roomID, module string) error {
 	_, err := db.write.Exec(`INSERT OR IGNORE INTO room_modules (room_id, module) VALUES (?, ?)`, roomID, module)
 	return err

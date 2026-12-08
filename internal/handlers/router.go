@@ -34,5 +34,6 @@ func (h *Handlers) Router(static fs.FS) http.Handler {
 		r.Use(h.Auth.RequireUser)
 		r.Get("/", h.home)
 	})
+	r.With(h.Auth.RequireAdmin).Get("/admin/modules", h.adminModules)
 	return r
 }
