@@ -107,13 +107,16 @@ ABI v1, JSON in, JSON out:
 | `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds}` |
 | `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
 | `on_tick` | `{room, now}` | `[actions]` |
-| `panel` | `{room}` | HTML for the box on the room page |
-| `handle_route` | `{method, path, query, form, room}` | `{status, html}` |
+| `panel` | `{room, viewer}` | HTML for the box on the room page |
+| `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
 - `room` is `{id, name, base, slots: [{slot, name, game, type}]}`, `base` being the module's route
   prefix in that room. `ts` is Unix milliseconds; `payload` is the packet as the observer logged it.
+- `viewer` is `{manager}`: true for the room's owner and admins, so a module can show them a
+  settings form. Anyone with the room password can still post to a module route: a module checks
+  `manager` itself before acting on such a form.
 - An event also carries `text`, the line a text client would print, and `parts`, that line in runs
   of `{text, class, slot}` with ids already resolved: `class` is `player`, `item` (plus
   `progression`, `useful` or `trap`), `location` or `entrance`, and `slot` the player named or

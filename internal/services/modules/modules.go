@@ -527,8 +527,14 @@ type Panel struct {
 	HTML   string
 }
 
+// Viewer is who looks at a panel or a route.
+type Viewer struct {
+	// Manager is the room's owner or an admin.
+	Manager bool `json:"manager"`
+}
+
 // Panels renders the room page boxes of the room's modules; one that fails is left out.
-func (h *Host) Panels(ctx context.Context, room models.Room) []Panel {
+func (h *Host) Panels(ctx context.Context, room models.Room, viewer Viewer) []Panel {
 	mods, err := h.Enabled(room.ID)
 	if err != nil {
 		slog.Error("modules of room", "room", room.ID, "err", err)
@@ -540,7 +546,7 @@ func (h *Host) Panels(ctx context.Context, room models.Room) []Panel {
 		if !m.Panel {
 			continue
 		}
-		out, err := m.call(ctx, room.ID, "panel", map[string]any{"room": info.For(m.ID)})
+		out, err := m.call(ctx, room.ID, "panel", map[string]any{"room": info.For(m.ID), "viewer": viewer})
 		if err != nil {
 			slog.Error("module panel", "module", m.ID, "room", room.ID, "err", err)
 			continue
@@ -556,6 +562,7 @@ type Request struct {
 	Query  map[string][]string `json:"query"`
 	Form   map[string][]string `json:"form"`
 	Room   Room                `json:"room"`
+	Viewer Viewer              `json:"viewer"`
 }
 
 type Response struct {

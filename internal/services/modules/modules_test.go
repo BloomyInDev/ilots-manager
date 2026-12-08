@@ -182,7 +182,7 @@ func TestDeathlinkCounter(t *testing.T) {
 		t.Errorf("said = %v", *lines)
 	}
 
-	panels := h.Panels(ctx, room)
+	panels := h.Panels(ctx, room, Viewer{})
 	if len(panels) != 1 || !strings.Contains(panels[0].HTML, "<td>Bob</td><td class=\"center\">2</td>") {
 		t.Errorf("panels = %+v", panels)
 	}
@@ -196,7 +196,7 @@ func TestDeathlinkCounter(t *testing.T) {
 	if err := h.Enable(ctx, room, "deathlink"); err != nil {
 		t.Fatal(err)
 	}
-	if panels := h.Panels(ctx, room); !strings.Contains(panels[0].HTML, "<td>Bob</td><td class=\"center\">2</td>") {
+	if panels := h.Panels(ctx, room, Viewer{}); !strings.Contains(panels[0].HTML, "<td>Bob</td><td class=\"center\">2</td>") {
 		t.Errorf("after a second enable: %s", panels[0].HTML)
 	}
 
@@ -273,5 +273,17 @@ func TestRoomState(t *testing.T) {
 	want := `{"running":true,"players":[{"slot":1,"online":false,"goal":false},{"slot":2,"online":true,"goal":true}]}`
 	if got := probeKV(t, h, room, "state"); got != want {
 		t.Errorf("room_state = %s, want %s", got, want)
+	}
+}
+
+func TestViewer(t *testing.T) {
+	h, _, room, _ := setupProbe(t, nil)
+	panels := h.Panels(context.Background(), room, Viewer{Manager: true})
+	if len(panels) != 1 || !strings.Contains(panels[0].HTML, `"viewer":{"manager":true}`) {
+		t.Errorf("panel input = %+v", panels)
+	}
+	_, resp, err := h.Route(context.Background(), room, "probe", Request{Method: "GET", Path: "/", Viewer: Viewer{}})
+	if err != nil || !strings.Contains(resp.HTML, `"viewer":{"manager":false}`) {
+		t.Errorf("route input = %s, err %v", resp.HTML, err)
 	}
 }

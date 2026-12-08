@@ -206,7 +206,7 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 	if view.Feed, err = h.Feed.Lines(r.Context(), room.ID, 0, feedSize); err != nil {
 		slog.Error("room feed", "room", room.ID, "err", err)
 	}
-	view.Panels = h.Modules.Panels(r.Context(), room)
+	view.Panels = h.Modules.Panels(r.Context(), room, h.viewer(r, room))
 	render(w, r, http.StatusOK, templates.RoomPage(view))
 }
 
@@ -272,7 +272,7 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := modules.Request{Method: r.Method, Path: "/" + chi.URLParam(r, "*"), Query: r.URL.Query(),
-		Form: r.PostForm}
+		Form: r.PostForm, Viewer: h.viewer(r, room)}
 	m, resp, err := h.Modules.Route(r.Context(), room, chi.URLParam(r, "module"), req)
 	if errors.Is(err, modules.ErrNoSuchModule) {
 		http.NotFound(w, r)
@@ -283,6 +283,10 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	render(w, r, resp.Status, templates.ModulePage(room, m.Name, resp.HTML))
+}
+
+func (h *Handlers) viewer(r *http.Request, room models.Room) modules.Viewer {
+	return modules.Viewer{Manager: h.Auth.CanManage(r, room)}
 }
 
 // roomEvents gives the feed's polling the lines after ?after=, as list items.
