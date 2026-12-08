@@ -12,7 +12,18 @@ type Manifest struct {
 	Routes  bool     `json:"routes"`
 	// Tick is how often, in seconds, on_tick runs in each awake room; 0 means never.
 	Tick int `json:"tick,omitempty"`
+	// BounceTags are the Bounce tags transform_bounce is called for.
+	BounceTags []string `json:"bounce_tags,omitempty"`
+	// BounceFailure is FailOpen or FailClosed; the server's modules.bounce_failure overrides it.
+	BounceFailure string `json:"bounce_failure,omitempty"`
 }
+
+const (
+	// FailOpen forwards the bounce as the module received it when transform_bounce fails.
+	FailOpen = "open"
+	// FailClosed drops the bounce when transform_bounce fails.
+	FailClosed = "closed"
+)
 
 type Room struct {
 	ID   string `json:"id"`
@@ -84,6 +95,22 @@ type Request struct {
 type Response struct {
 	Status int    `json:"status"`
 	HTML   string `json:"html"`
+}
+
+// BounceInput is a Bounce a player sent, before MultiServer delivers it.
+type BounceInput struct {
+	Room Room `json:"room"`
+	// Slot is the sender's, as the server authenticated it.
+	Slot int `json:"slot"`
+	// Bounce is the packet as received: re-encode it from a map, not a struct, so that an absent
+	// field (no filter) never turns into an empty one (nobody).
+	Bounce json.RawMessage `json:"bounce"`
+}
+
+// BounceOutput is the packet to forward, or Drop to deliver it to nobody; cmd stays "Bounce".
+type BounceOutput struct {
+	Bounce json.RawMessage `json:"bounce,omitempty"`
+	Drop   bool            `json:"drop,omitempty"`
 }
 
 type Action struct {

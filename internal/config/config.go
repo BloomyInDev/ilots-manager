@@ -79,6 +79,10 @@ type Modules struct {
 	EnabledByDefault []string
 	// Settings is each module's configuration by module ID, read in the module with pdk.GetConfig.
 	Settings map[string]map[string]string
+	// BounceTimeout bounds one transform_bounce call, which holds up the player's packets.
+	BounceTimeout time.Duration
+	// BounceFailure is "open" or "closed" by module ID, overriding what the module declares.
+	BounceFailure map[string]string
 }
 
 type Rooms struct {
@@ -134,6 +138,7 @@ type loader struct {
 	used           map[string]bool
 	entrypoints    []rawEntrypoint
 	moduleSettings map[string]map[string]string
+	bounceFailure  map[string]string
 }
 
 func newLoader(record bool) (*loader, error) {
@@ -157,7 +162,8 @@ func newLoader(record bool) (*loader, error) {
 	var typed struct {
 		Entrypoints []rawEntrypoint `yaml:"entrypoints"`
 		Modules     struct {
-			Settings map[string]map[string]string `yaml:"settings"`
+			Settings      map[string]map[string]string `yaml:"settings"`
+			BounceFailure map[string]string            `yaml:"bounce_failure"`
 		} `yaml:"modules"`
 	}
 	if err := yaml.Unmarshal(data, &typed); err != nil {
@@ -165,9 +171,11 @@ func newLoader(record bool) (*loader, error) {
 	}
 	l.entrypoints = typed.Entrypoints
 	l.moduleSettings = typed.Modules.Settings
+	l.bounceFailure = typed.Modules.BounceFailure
 	delete(root, "entrypoints")
 	if mods, ok := root["modules"].(map[string]any); ok {
 		delete(mods, "settings")
+		delete(mods, "bounce_failure")
 	}
 	flatten("", root, l.file)
 	return l, nil
@@ -236,6 +244,8 @@ func (l *loader) load() (Config, error) {
 			Timeout:          l.duration("modules.timeout", 5*time.Second),
 			EnabledByDefault: l.list("modules.enabled_by_default"),
 			Settings:         l.moduleSettings,
+			BounceTimeout:    l.duration("modules.bounce_timeout", 250*time.Millisecond),
+			BounceFailure:    l.bounceFailure,
 		},
 	}
 	var err error
@@ -246,6 +256,12 @@ func (l *loader) load() (Config, error) {
 		for k, v := range settings {
 			l.notePlain("modules.settings."+id+"."+k, v, "file")
 		}
+	}
+	for id, policy := range l.bounceFailure {
+		if policy != "open" && policy != "closed" {
+			return Config{}, fmt.Errorf("modules.bounce_failure.%s: %q is neither open nor closed", id, policy)
+		}
+		l.notePlain("modules.bounce_failure."+id, policy, "file")
 	}
 	l.warnUnknown()
 	eps, err := parseEntrypoints(l.entrypoints)

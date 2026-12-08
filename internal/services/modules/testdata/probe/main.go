@@ -38,8 +38,51 @@ func set(key string, value []byte) {
 
 //go:wasmexport manifest
 func manifest() int32 {
-	_ = pdk.OutputJSON(map[string]any{"name": "Probe", "version": "0",
-		"events": []string{"ItemSend", "Chat"}, "panel": true, "routes": true, "tick": 1})
+	m := map[string]any{"name": "Probe", "version": "0",
+		"events": []string{"ItemSend", "Chat"}, "panel": true, "routes": true, "tick": 1}
+	if tags, ok := pdk.GetConfig("bounce_tags"); ok {
+		m["bounce_tags"] = strings.Split(tags, ",")
+	}
+	if policy, ok := pdk.GetConfig("bounce_failure"); ok {
+		m["bounce_failure"] = policy
+	}
+	_ = pdk.OutputJSON(m)
+	return 0
+}
+
+// transform_bounce does what its "bounce" setting says; by default it appends its "mark" to data.via.
+//
+//go:wasmexport transform_bounce
+func transformBounce() int32 {
+	in := pdk.Input()
+	set("bounce", in)
+	var req struct {
+		Bounce map[string]any `json:"bounce"`
+	}
+	_ = json.Unmarshal(in, &req)
+	mode, _ := pdk.GetConfig("bounce")
+	switch mode {
+	case "drop":
+		_ = pdk.OutputJSON(map[string]any{"drop": true})
+		return 0
+	case "fail":
+		pdk.SetErrorString("asked to fail")
+		return 1
+	case "hang":
+		for {
+		}
+	case "say":
+		req.Bounce["cmd"] = "Say"
+	}
+	data, _ := req.Bounce["data"].(map[string]any)
+	if data == nil {
+		data = map[string]any{}
+	}
+	via, _ := data["via"].([]any)
+	mark, _ := pdk.GetConfig("mark")
+	data["via"] = append(via, mark)
+	req.Bounce["data"] = data
+	_ = pdk.OutputJSON(map[string]any{"bounce": req.Bounce})
 	return 0
 }
 

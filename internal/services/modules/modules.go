@@ -39,6 +39,10 @@ type Manifest struct {
 	Routes  bool     `json:"routes"`
 	// Tick is how often, in seconds, on_tick runs in each awake room; 0 means never.
 	Tick int `json:"tick"`
+	// BounceTags are the Bounce tags transform_bounce is called for.
+	BounceTags []string `json:"bounce_tags"`
+	// BounceFailure is the module's own default policy; modules.bounce_failure overrides it.
+	BounceFailure Policy `json:"bounce_failure"`
 }
 
 // minTick keeps a module from calling itself in a loop in every room.
@@ -49,8 +53,9 @@ type Module struct {
 	ID string
 	Manifest
 	compiled *extism.CompiledPlugin
-	// mu serializes calls, so a module's read-modify-write on its storage never interleaves.
-	mu sync.Mutex
+	// sem serializes calls, so a module's read-modify-write on its storage never interleaves. A
+	// channel and not a mutex: a bounce must give up waiting at its own timeout.
+	sem chan struct{}
 
 	statsMu sync.Mutex
 	stats   Stats
@@ -106,6 +111,10 @@ type Host struct {
 	Settings map[string]map[string]string
 	// EnabledByDefault lists the modules EnableDefaults turns on.
 	EnabledByDefault []string
+	// BounceTimeout bounds one transform_bounce call, waiting for the module included.
+	BounceTimeout time.Duration
+	// BounceFailure overrides, by module ID, the policy its manifest declares.
+	BounceFailure map[string]Policy
 	// Describe resolves an event's ids into the text a client would print.
 	Describe func(ctx context.Context, ev models.Event) ([]Part, error)
 	// Running and Presence answer room_state; Presence is nil for a sleeping room.
@@ -229,6 +238,17 @@ func (h *Host) Load(ctx context.Context, dir string) error {
 			slog.Warn("module enabled by default is not loaded", "module", id)
 		}
 	}
+	for id := range h.BounceFailure {
+		if _, err := h.module(id); err != nil {
+			slog.Warn("bounce_failure for a module that is not loaded", "module", id)
+		}
+	}
+	for _, m := range h.modules {
+		if len(m.BounceTags) > 0 {
+			policy, from := h.policy(m)
+			slog.Info("module transforms bounces", "module", m.ID, "tags", m.BounceTags, "on_failure", policy, "from", from)
+		}
+	}
 	return nil
 }
 
@@ -246,7 +266,7 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Module{ID: id, compiled: compiled}
+	m := &Module{ID: id, compiled: compiled, sem: make(chan struct{}, 1)}
 	out, err := m.call(ctx, "", "manifest", nil)
 	if err == nil {
 		err = json.Unmarshal(out, &m.Manifest)
@@ -256,6 +276,10 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
 	m.Name = cmp.Or(m.Name, m.ID)
+	if m.BounceFailure != "" && m.BounceFailure != FailOpen && m.BounceFailure != FailClosed {
+		slog.Warn("module declares an unknown bounce_failure; using open", "module", m.ID, "policy", m.BounceFailure)
+		m.BounceFailure = ""
+	}
 	if m.Tick > 0 && m.Tick < minTick {
 		slog.Warn("module tick raised to the minimum", "module", m.ID, "tick", m.Tick, "min", minTick)
 		m.Tick = minTick
@@ -270,12 +294,12 @@ func (h *Host) Close(ctx context.Context) {
 		h.ticks.Wait()
 	}
 	for _, m := range h.modules {
-		m.mu.Lock()
+		m.sem <- struct{}{}
 		if m.compiled != nil {
 			_ = m.compiled.Close(ctx)
 			m.compiled = nil
 		}
-		m.mu.Unlock()
+		<-m.sem
 	}
 }
 
@@ -299,8 +323,13 @@ func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]
 			return nil, err
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	select {
+	case m.sem <- struct{}{}:
+	case <-ctx.Done():
+		m.count(roomID, export, 0, ctx.Err())
+		return nil, ctx.Err()
+	}
+	defer func() { <-m.sem }()
 	if m.compiled == nil {
 		return nil, errClosed
 	}

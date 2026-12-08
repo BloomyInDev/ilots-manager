@@ -40,6 +40,9 @@ modules:
   # settings:                         # per module, YAML only; read with pdk.GetConfig, always strings
   #   deathlink:
   #     threshold: "10"
+  bounce_timeout: 250ms               # per transform_bounce call; the player's packets wait for it
+  # bounce_failure:                   # per module, YAML only: open or closed, overriding its manifest
+  #   dlgroups: closed
 
 # Where players connect; see docs/architecture/overview.md. YAML only, no variable.
 # Without this key: one permanent port_pool "default" on 38281-38380, shown as localhost.

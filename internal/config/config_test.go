@@ -197,12 +197,21 @@ modules:
     deathlink:
       threshold: 10
       message: "{player} died"
+  bounce_timeout: 100ms
+  bounce_failure:
+    dlgroups: closed
 `)
 	m := load(t).Modules
 	if m.Timeout.Seconds() != 2 || strings.Join(m.EnabledByDefault, " ") != "deathlink tracker" ||
-		m.Settings["deathlink"]["threshold"] != "10" || m.Settings["deathlink"]["message"] != "{player} died" {
+		m.Settings["deathlink"]["threshold"] != "10" || m.Settings["deathlink"]["message"] != "{player} died" ||
+		m.BounceTimeout.Milliseconds() != 100 || m.BounceFailure["dlgroups"] != "closed" {
 		t.Errorf("modules = %+v", m)
 	}
+	writeConfig(t, "modules:\n  bounce_failure:\n    dlgroups: close\n")
+	if _, err := Load(); err == nil {
+		t.Error("a bounce_failure that is neither open nor closed loaded")
+	}
+	writeConfig(t, "")
 	t.Setenv("ILOTS_MODULES_ENABLED_BY_DEFAULT", "a, b")
 	if got := load(t).Modules.EnabledByDefault; strings.Join(got, " ") != "a b" {
 		t.Errorf("from the variable: %v", got)

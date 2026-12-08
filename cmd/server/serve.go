@@ -70,8 +70,13 @@ func serve(cfg config.Config) error {
 		IdleShutdown: cfg.Rooms.IdleShutdown, ReadyTimeout: cfg.Rooms.StartTimeout}
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
+	bounceFailure := map[string]modules.Policy{}
+	for id, p := range cfg.Modules.BounceFailure {
+		bounceFailure[id] = modules.Policy(p)
+	}
 	mods := &modules.Host{DB: database, Say: run.Command, Running: run.Running, Timeout: cfg.Modules.Timeout,
-		Settings: cfg.Modules.Settings, EnabledByDefault: cfg.Modules.EnabledByDefault}
+		Settings: cfg.Modules.Settings, EnabledByDefault: cfg.Modules.EnabledByDefault,
+		BounceTimeout: cfg.Modules.BounceTimeout, BounceFailure: bounceFailure}
 	if err := mods.Load(context.Background(), cfg.Paths.Modules); err != nil {
 		return err
 	}

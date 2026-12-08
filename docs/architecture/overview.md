@@ -111,11 +111,12 @@ ABI v1, JSON in, JSON out:
 
 | Export | Input | Output |
 |---|---|---|
-| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds}` |
+| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure}` |
 | `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
+| `transform_bounce` | `{room, slot, bounce}` | `{bounce}` or `{drop: true}` |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
@@ -139,6 +140,15 @@ ABI v1, JSON in, JSON out:
   in a sleeping one. `now` is Unix milliseconds.
 - Each call runs in a fresh instance (about 5 ms for a Go module), so state lives in the kv only.
   Calls to one module are serialized and time out after 5 s.
+- `transform_bounce` reshapes a `Bounce` a player sends before MultiServer delivers it, for
+  instance by adding `slots` and `"operator": "and"` to keep a DeathLink inside a group. The proxy
+  calls it for each bounce carrying one of the module's `bounce_tags`, with `slot` the sender as
+  the server authenticated it. Every module the room enabled that claims a tag runs, in id order,
+  each on the previous one's output; a `drop` stops the chain. `cmd` always stays `Bounce`.
+- The player's packets wait for the chain, so each call has its own `modules.bounce_timeout`
+  (250 ms), waiting for the module included. On an error or a timeout the module's policy applies:
+  `open` hands the bounce on unchanged, `closed` drops it. The manifest's `bounce_failure` sets it,
+  `modules.bounce_failure.<id>` overrides it, and `open` is the default.
 - `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
   their calls, failures and average call time since startup, and each one's last 20 failures.
 - Turning a module on clears its kv for the room and replays the room's whole event log to it
