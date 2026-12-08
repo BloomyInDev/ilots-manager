@@ -8,6 +8,7 @@ import (
 
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
+	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 )
@@ -23,6 +24,7 @@ type RoomView struct {
 	Admin     bool
 	States    map[int]observer.State
 	Feed      []feed.Line
+	Panels    []modules.Panel
 }
 
 type ManageView struct {
@@ -30,6 +32,12 @@ type ManageView struct {
 	Running bool
 	Spoiler string
 	Log     string
+	Modules []ModuleRow
+}
+
+type ModuleRow struct {
+	Module  *modules.Module
+	Enabled bool
 }
 
 // patchSlot matches the slot in a patch file name, as Generate writes it: AP_<seed>_P3_<name>.ext
@@ -217,7 +225,13 @@ templ RoomPage(v RoomView) {
 						</ul>
 					}
 				</section>
-				@activity(v.Room.ID, v.Feed)
+				for _, p := range v.Panels {
+				<section class="panel module-panel">
+					<h2>{ p.Module.Name }</h2>
+					@templ.Raw(p.HTML)
+				</section>
+			}
+			@activity(v.Room.ID, v.Feed)
 			</div>
 		</div>
 		<script src="/static/js/players.js" defer></script>
@@ -254,6 +268,30 @@ templ RoomManage(v ManageView) {
 				</dd>
 			</dl>
 		</section>
+		<section class="panel">
+			<h2>Modules</h2>
+			if len(v.Modules) == 0 {
+				<p class="muted">No module installed: put <code>.wasm</code> files in the modules folder and restart.</p>
+			} else {
+				<p class="muted">Turning a module on replays this room's history to it, from a clean slate.</p>
+				<ul class="module-list">
+					for _, m := range v.Modules {
+						<li>
+							<span><strong>{ m.Module.Name }</strong> <span class="muted">{ m.Module.Version }</span></span>
+							<form method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/modules/" + m.Module.ID) }>
+								if m.Enabled {
+									<input type="hidden" name="enable" value="false"/>
+									<button class="btn btn-quiet btn-sm" type="submit">Turn off</button>
+								} else {
+									<input type="hidden" name="enable" value="true"/>
+									<button class="btn btn-sm" type="submit">Turn on</button>
+								}
+							</form>
+						</li>
+					}
+				</ul>
+			}
+		</section>
 		<section class="panel console">
 			<h2>Console</h2>
 			<p class="muted">Commands go to the room's MultiServer, as if typed in its terminal: <code>/help</code> lists them.</p>
@@ -275,5 +313,17 @@ templ RoomManage(v ManageView) {
 			</form>
 		</section>
 		<script src="/static/js/console.js" defer></script>
+	}
+}
+
+templ ModulePage(room models.Room, admin bool, name, html string) {
+	@Layout(name+" · "+room.Name, admin) {
+		<div class="room-head">
+			@roomCrumbs(room)
+			<h1>{ name }</h1>
+		</div>
+		<section class="panel module-panel">
+			@templ.Raw(html)
+		</section>
 	}
 }

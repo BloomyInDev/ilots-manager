@@ -17,15 +17,19 @@ func (db *DB) AddEvent(ev models.Event) (int64, error) {
 
 // Events returns a room's newest events after afterID, at most limit of them, oldest first.
 func (db *DB) Events(roomID string, afterID int64, limit int) ([]models.Event, error) {
+	return db.events(`SELECT id, ts, type, payload FROM (
+			SELECT id, ts, type, payload FROM events WHERE room_id = ? AND id > ? ORDER BY id DESC LIMIT ?
+		) ORDER BY id`, roomID, afterID, limit)
+}
+
+func (db *DB) events(query, roomID string, args ...any) ([]models.Event, error) {
 	var rows []struct {
 		ID      int64  `db:"id"`
 		TS      int64  `db:"ts"`
 		Type    string `db:"type"`
 		Payload string `db:"payload"`
 	}
-	err := db.read.Select(&rows, `SELECT id, ts, type, payload FROM (
-			SELECT id, ts, type, payload FROM events WHERE room_id = ? AND id > ? ORDER BY id DESC LIMIT ?
-		) ORDER BY id`, roomID, afterID, limit)
+	err := db.read.Select(&rows, query, append([]any{roomID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -35,4 +39,10 @@ func (db *DB) Events(roomID string, afterID int64, limit int) ([]models.Event, e
 			Payload: []byte(r.Payload)}
 	}
 	return events, nil
+}
+
+// EventsFrom pages through a room's log from the oldest: up to limit events after afterID.
+func (db *DB) EventsFrom(roomID string, afterID int64, limit int) ([]models.Event, error) {
+	return db.events(`SELECT id, ts, type, payload FROM events WHERE room_id = ? AND id > ? ORDER BY id LIMIT ?`,
+		roomID, afterID, limit)
 }

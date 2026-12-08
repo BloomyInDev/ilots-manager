@@ -812,3 +812,34 @@ tfoot td {
 	min-width: 0;
 	font-family: var(--mono);
 }
+
+.module-list {
+	list-style: none;
+	margin: 0.75rem 0 0;
+	padding: 0;
+}
+
+.module-list li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.5rem 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.module-list li:last-child {
+	border-bottom: 0;
+}
+
+.module-panel h2 {
+	margin-bottom: 0.5rem;
+}
+
+.module-panel table + p {
+	margin-top: 0.75rem;
+}
+
+.module-panel table + h2 {
+	margin-top: 1.5rem;
+}

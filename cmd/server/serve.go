@@ -20,6 +20,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
+	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
@@ -49,12 +50,25 @@ func serve(cfg config.Config) error {
 		IdleShutdown: cfg.IdleShutdown, ReadyTimeout: 30 * time.Second}
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
+	mods := &modules.Host{DB: database, Say: run.Command}
+	if err := mods.Load(context.Background(), cfg.Modules); err != nil {
+		return err
+	}
+	defer mods.Close(context.Background())
 	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second,
 		Record: func(roomID, typ string, payload []byte) {
 			ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}
-			if _, err := database.AddEvent(ev); err != nil {
+			var err error
+			if ev.ID, err = database.AddEvent(ev); err != nil {
 				slog.Error("record event", "room", roomID, "type", typ, "err", err)
+				return
 			}
+			room, err := database.Room(roomID)
+			if err != nil {
+				slog.Error("record event", "room", roomID, "err", err)
+				return
+			}
+			mods.Dispatch(context.Background(), room, ev)
 		}}
 	defer obs.Close()
 
@@ -71,6 +85,7 @@ func serve(cfg config.Config) error {
 		Rooms:   roomSvc,
 		Tracker: trackerSvc,
 		Feed:    &feed.Service{DB: database, Tracker: trackerSvc},
+		Modules: mods,
 		Auth:    authSvc,
 		Config:  cfg,
 	}

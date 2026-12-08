@@ -28,6 +28,8 @@ type Config struct {
 	// SecureCookies marks cookies Secure. Browsers treat localhost as secure, so only plain HTTP
 	// over a LAN address needs it off.
 	SecureCookies bool
+	// Modules is the folder whose *.wasm files are loaded at startup.
+	Modules string
 }
 
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
@@ -71,6 +73,7 @@ func (l *loader) load() Config {
 		Archipelago:   l.env("ILOTS_ARCHIPELAGO", "third_party/archipelago"),
 		Python:        l.env("ILOTS_PYTHON", "third_party/.venv/bin/python"),
 		SecureCookies: l.boolean("ILOTS_SECURE_COOKIES", true),
+		Modules:       l.env("ILOTS_MODULES", "modules"),
 	}
 }
 

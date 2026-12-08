@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
 	"github.com/bloomyindev/ilots-manager/internal/templates"
@@ -46,6 +48,10 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.Get("/{id}/tracker", h.roomTracker)
 	r.Get("/{id}/tracker/{slot}", h.playerTracker)
 	r.Get("/{id}/files/{name}", h.roomFile)
+	r.With(h.Auth.RequireAdmin).Post("/{id}/modules/{module}", h.toggleModule)
+	r.Get("/{id}/m/{module}", h.moduleRoute)
+	r.Get("/{id}/m/{module}/*", h.moduleRoute)
+	r.Post("/{id}/m/{module}/*", h.moduleRoute)
 	r.With(h.Auth.RequireAdmin).Post("/{id}/delete", h.deleteRoom)
 	return r
 }
@@ -145,6 +151,7 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 	if view.Feed, err = h.Feed.Lines(r.Context(), room.ID, 0, feedSize); err != nil {
 		slog.Error("room feed", "room", room.ID, "err", err)
 	}
+	view.Panels = h.Modules.Panels(r.Context(), room)
 	render(w, r, http.StatusOK, templates.RoomPage(view))
 }
 
@@ -158,8 +165,64 @@ func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	render(w, r, http.StatusOK, templates.RoomManage(templates.ManageView{
-		Room: room, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID), Log: log}))
+	enabled, err := h.Modules.Enabled(room.ID)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	view := templates.ManageView{Room: room, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID),
+		Log: log}
+	for _, m := range h.Modules.Modules() {
+		view.Modules = append(view.Modules, templates.ModuleRow{Module: m, Enabled: slices.Contains(enabled, m)})
+	}
+	render(w, r, http.StatusOK, templates.RoomManage(view))
+}
+
+func (h *Handlers) toggleModule(w http.ResponseWriter, r *http.Request) {
+	room, _, ok := h.loadRoom(w, r)
+	if !ok {
+		return
+	}
+	id := chi.URLParam(r, "module")
+	var err error
+	if r.FormValue("enable") == "true" {
+		err = h.Modules.Enable(r.Context(), room, id)
+	} else {
+		err = h.Modules.Disable(room.ID, id)
+	}
+	if errors.Is(err, modules.ErrNoSuchModule) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/rooms/"+room.ID+"/manage", http.StatusSeeOther)
+}
+
+// moduleRoute hands /rooms/{id}/m/{module}/... to the module, behind the room password.
+func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
+	room, ok := h.enterRoom(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	req := modules.Request{Method: r.Method, Path: "/" + chi.URLParam(r, "*"), Query: r.URL.Query(),
+		Form: r.PostForm}
+	m, resp, err := h.Modules.Route(r.Context(), room, chi.URLParam(r, "module"), req)
+	if errors.Is(err, modules.ErrNoSuchModule) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	render(w, r, resp.Status, templates.ModulePage(room, h.Auth.IsAdmin(r), m.Name, resp.HTML))
 }
 
 // roomEvents gives the feed's polling the lines after ?after=, as list items.

@@ -9,6 +9,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/config"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
+	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
 )
@@ -17,6 +18,7 @@ type Handlers struct {
 	Rooms   *rooms.Service
 	Tracker *tracker.Service
 	Feed    *feed.Service
+	Modules *modules.Host
 	Auth    *auth.Service
 	Config  config.Config
 }

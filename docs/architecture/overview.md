@@ -85,22 +85,34 @@ Connects to its room like a tracker client:
 
 ### Modules (WASM)
 
-Host: Extism (built on wazero, pure Go, plugin kits for Rust, Go, JS, AssemblyScript...).
-Modules are loaded at startup from `modules/` and enabled per room by the owner.
+Host: Extism (built on wazero, pure Go, plugin kits for Rust, Go, JS, AssemblyScript...),
+in `internal/services/modules`. Every `*.wasm` in `ILOTS_MODULES` (default `modules/`) is loaded
+at startup; the file name is the module's id. The owner turns modules on per room.
+
+Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
+plain Go (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`, exports marked `//go:wasmexport`).
 
 ABI v1, JSON in, JSON out:
 
 | Export | Input | Output |
 |---|---|---|
 | `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool}` |
-| `on_event` | one event | `[actions]` |
-| `panel` | room info | HTML for the box on the room page |
+| `on_event` | `{room, event: {id, ts, type, payload}, replay}` | `[actions]` |
+| `panel` | `{room}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room}` | `{status, html}` |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
-- Host functions: `kv_get`, `kv_set` (scoped to module and room), `log`.
-- Actions v1: `say` (chat message in the room). Webhooks come when a module needs them.
+- `room` is `{id, name, base}`, `base` being the module's route prefix in that room. `ts` is Unix
+  milliseconds; `payload` is the packet as the observer logged it.
+- Host functions (namespace `extism:host/user`): `kv_get(key) -> value` (0 when unset) and
+  `kv_set(key, value)`, scoped to module and room. Logging is Extism's own `log`.
+- Actions v1: `{"type": "say", "text": ...}`, a `[Server]:` chat line in the room. A leading `/`
+  is stripped, so a module can never run a console command. Webhooks come when a module needs them.
+- Each call runs in a fresh instance (about 5 ms for a Go module), so state lives in the kv only.
+  Calls to one module are serialized and time out after 5 s.
+- Turning a module on clears its kv for the room and replays the room's whole event log to it
+  with `replay: true`; actions returned during a replay are dropped.
 
 ### Data model (SQLite)
 

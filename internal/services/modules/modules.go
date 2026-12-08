@@ -1,0 +1,371 @@
+// Package modules runs the trusted WASM modules of docs/architecture/overview.md (ABI v1) through
+// Extism: it feeds them events, renders their panels and routes, and carries out their actions.
+package modules
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	extism "github.com/extism/go-sdk"
+	"github.com/tetratelabs/wazero"
+
+	"github.com/bloomyindev/ilots-manager/internal/db"
+	"github.com/bloomyindev/ilots-manager/internal/models"
+)
+
+// callTimeout bounds one export call, so a looping module cannot stall the observer.
+const callTimeout = 5000
+
+// replayPage is how many events an enable replays per DB read.
+const replayPage = 500
+
+var ErrNoSuchModule = errors.New("no such module")
+
+type Manifest struct {
+	Name    string   `json:"name"`
+	Version string   `json:"version"`
+	Events  []string `json:"events"`
+	Panel   bool     `json:"panel"`
+	Routes  bool     `json:"routes"`
+}
+
+type Module struct {
+	// ID is the file name without .wasm: it names the module in URLs and in the DB.
+	ID string
+	Manifest
+	compiled *extism.CompiledPlugin
+	// mu serializes calls, so a module's read-modify-write on its storage never interleaves.
+	mu sync.Mutex
+}
+
+type Host struct {
+	DB *db.DB
+	// Say types a chat line in a running room; false when it sleeps.
+	Say func(roomID, text string) bool
+
+	modules []*Module
+}
+
+// Room is what a module is told about the room it runs for.
+type Room struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Base is the URL prefix of the module's routes in this room, without a trailing slash.
+	Base string `json:"base"`
+}
+
+func roomFor(room models.Room, module string) Room {
+	return Room{ID: room.ID, Name: room.Name, Base: "/rooms/" + room.ID + "/m/" + module}
+}
+
+type scopeKey struct{}
+
+type scope struct{ module, room string }
+
+// Load compiles every *.wasm in dir; a missing dir means no modules.
+func (h *Host) Load(ctx context.Context, dir string) error {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.wasm"))
+	if err != nil {
+		return err
+	}
+	extism.SetLogLevel(extism.LogLevelInfo)
+	for _, path := range paths {
+		m, err := h.compile(ctx, path)
+		if err != nil {
+			return fmt.Errorf("module %s: %w", filepath.Base(path), err)
+		}
+		h.modules = append(h.modules, m)
+		slog.Info("module loaded", "module", m.ID, "name", m.Name, "version", m.Version)
+	}
+	return nil
+}
+
+func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: data}}, Timeout: callTimeout}
+	compiled, err := extism.NewCompiledPlugin(ctx, manifest,
+		extism.PluginConfig{EnableWasi: true, RuntimeConfig: wazero.NewRuntimeConfig().WithCloseOnContextDone(true)},
+		h.hostFunctions())
+	if err != nil {
+		return nil, err
+	}
+	m := &Module{ID: strings.TrimSuffix(filepath.Base(path), ".wasm"), compiled: compiled}
+	out, err := m.call(ctx, "", "manifest", nil)
+	if err == nil {
+		err = json.Unmarshal(out, &m.Manifest)
+	}
+	if err != nil {
+		_ = compiled.Close(ctx)
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	m.Name = cmp.Or(m.Name, m.ID)
+	return m, nil
+}
+
+func (h *Host) Close(ctx context.Context) {
+	for _, m := range h.modules {
+		_ = m.compiled.Close(ctx)
+	}
+}
+
+func (h *Host) Modules() []*Module { return h.modules }
+
+func (h *Host) module(id string) (*Module, error) {
+	for _, m := range h.modules {
+		if m.ID == id {
+			return m, nil
+		}
+	}
+	return nil, ErrNoSuchModule
+}
+
+// call runs one export in a fresh instance: module memory never carries state from room to room.
+func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]byte, error) {
+	var data []byte
+	if input != nil {
+		var err error
+		if data, err = json.Marshal(input); err != nil {
+			return nil, err
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID})
+	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = plugin.Close(ctx) }()
+	plugin.SetLogger(func(level extism.LogLevel, msg string) {
+		slog.Info("module log", "module", m.ID, "room", roomID, "level", level.String(), "msg", msg)
+	})
+	_, out, err := plugin.CallWithContext(ctx, export, data)
+	return out, err
+}
+
+func (h *Host) hostFunctions() []extism.HostFunction {
+	kvGet := extism.NewHostFunctionWithStack("kv_get",
+		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
+			sc, _ := ctx.Value(scopeKey{}).(scope)
+			key, err := p.ReadString(stack[0])
+			stack[0] = 0
+			if err != nil {
+				return
+			}
+			v, err := h.DB.KVGet(sc.module, sc.room, key)
+			if err != nil {
+				slog.Error("module kv_get", "module", sc.module, "room", sc.room, "err", err)
+				return
+			}
+			if v != nil {
+				stack[0], _ = p.WriteBytes(v)
+			}
+		}, []extism.ValueType{extism.ValueTypePTR}, []extism.ValueType{extism.ValueTypePTR})
+	kvSet := extism.NewHostFunctionWithStack("kv_set",
+		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
+			sc, _ := ctx.Value(scopeKey{}).(scope)
+			key, err1 := p.ReadString(stack[0])
+			value, err2 := p.ReadBytes(stack[1])
+			if err := errors.Join(err1, err2); err != nil {
+				return
+			}
+			if err := h.DB.KVSet(sc.module, sc.room, key, value); err != nil {
+				slog.Error("module kv_set", "module", sc.module, "room", sc.room, "err", err)
+			}
+		}, []extism.ValueType{extism.ValueTypePTR, extism.ValueTypePTR}, nil)
+	return []extism.HostFunction{kvGet, kvSet}
+}
+
+type eventInput struct {
+	Room   Room  `json:"room"`
+	Event  event `json:"event"`
+	Replay bool  `json:"replay"`
+}
+
+type event struct {
+	ID      int64           `json:"id"`
+	Time    int64           `json:"ts"`
+	Type    string          `json:"type"`
+	Payload json.RawMessage `json:"payload"`
+}
+
+type action struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// Dispatch hands one new event to every module the room enabled that asked for its type.
+func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) {
+	enabled, err := h.DB.EnabledModules(room.ID)
+	if err != nil {
+		slog.Error("modules of room", "room", room.ID, "err", err)
+		return
+	}
+	for _, m := range h.modules {
+		if slices.Contains(enabled, m.ID) && slices.Contains(m.Events, ev.Type) {
+			h.feed(ctx, m, room, ev, false)
+		}
+	}
+}
+
+func (h *Host) feed(ctx context.Context, m *Module, room models.Room, ev models.Event, replay bool) {
+	in := eventInput{Room: roomFor(room, m.ID), Replay: replay,
+		Event: event{ID: ev.ID, Time: ev.Time.UnixMilli(), Type: ev.Type, Payload: ev.Payload}}
+	out, err := m.call(ctx, room.ID, "on_event", in)
+	if err != nil {
+		slog.Error("module on_event", "module", m.ID, "room", room.ID, "err", err)
+		return
+	}
+	var actions []action
+	if len(out) > 0 {
+		if err := json.Unmarshal(out, &actions); err != nil {
+			slog.Error("module actions", "module", m.ID, "room", room.ID, "err", err)
+			return
+		}
+	}
+	if replay {
+		return
+	}
+	for _, a := range actions {
+		h.do(m, room, a)
+	}
+}
+
+func (h *Host) do(m *Module, room models.Room, a action) {
+	switch a.Type {
+	case "say":
+		// MultiServer's console runs a line starting with "/" as a command: never let a module do that.
+		text := strings.TrimLeft(strings.Join(strings.Fields(a.Text), " "), "/")
+		if text != "" && h.Say != nil {
+			h.Say(room.ID, text)
+		}
+	default:
+		slog.Warn("module asked for an unknown action", "module", m.ID, "room", room.ID, "action", a.Type)
+	}
+}
+
+// Enabled lists the modules a room turned on.
+func (h *Host) Enabled(roomID string) ([]*Module, error) {
+	ids, err := h.DB.EnabledModules(roomID)
+	if err != nil {
+		return nil, err
+	}
+	var out []*Module
+	for _, m := range h.modules {
+		if slices.Contains(ids, m.ID) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// Enable starts the module afresh for the room: its storage is cleared, then it is fed the
+// room's whole event log as a replay, during which its actions are dropped.
+func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
+	m, err := h.module(id)
+	if err != nil {
+		return err
+	}
+	if err := h.DB.KVClear(m.ID, room.ID); err != nil {
+		return err
+	}
+	for after := int64(0); ; {
+		events, err := h.DB.EventsFrom(room.ID, after, replayPage)
+		if err != nil {
+			return err
+		}
+		for _, ev := range events {
+			if slices.Contains(m.Events, ev.Type) {
+				h.feed(ctx, m, room, ev, true)
+			}
+		}
+		if len(events) < replayPage {
+			break
+		}
+		after = events[len(events)-1].ID
+	}
+	return h.DB.EnableModule(room.ID, m.ID)
+}
+
+func (h *Host) Disable(roomID, id string) error {
+	if _, err := h.module(id); err != nil {
+		return err
+	}
+	return h.DB.DisableModule(roomID, id)
+}
+
+type Panel struct {
+	Module *Module
+	HTML   string
+}
+
+// Panels renders the room page boxes of the room's modules; one that fails is left out.
+func (h *Host) Panels(ctx context.Context, room models.Room) []Panel {
+	mods, err := h.Enabled(room.ID)
+	if err != nil {
+		slog.Error("modules of room", "room", room.ID, "err", err)
+		return nil
+	}
+	var panels []Panel
+	for _, m := range mods {
+		if !m.Panel {
+			continue
+		}
+		out, err := m.call(ctx, room.ID, "panel", map[string]any{"room": roomFor(room, m.ID)})
+		if err != nil {
+			slog.Error("module panel", "module", m.ID, "room", room.ID, "err", err)
+			continue
+		}
+		panels = append(panels, Panel{Module: m, HTML: string(out)})
+	}
+	return panels
+}
+
+type Request struct {
+	Method string              `json:"method"`
+	Path   string              `json:"path"`
+	Query  map[string][]string `json:"query"`
+	Form   map[string][]string `json:"form"`
+	Room   Room                `json:"room"`
+}
+
+type Response struct {
+	Status int    `json:"status"`
+	HTML   string `json:"html"`
+}
+
+// Route returns ErrNoSuchModule for a module the room did not enable or that has no routes.
+func (h *Host) Route(ctx context.Context, room models.Room, id string, req Request) (*Module, Response, error) {
+	mods, err := h.Enabled(room.ID)
+	if err != nil {
+		return nil, Response{}, err
+	}
+	i := slices.IndexFunc(mods, func(m *Module) bool { return m.ID == id && m.Routes })
+	if i < 0 {
+		return nil, Response{}, ErrNoSuchModule
+	}
+	m := mods[i]
+	req.Room = roomFor(room, m.ID)
+	out, err := m.call(ctx, room.ID, "handle_route", req)
+	if err != nil {
+		return m, Response{}, err
+	}
+	var resp Response
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return m, Response{}, err
+	}
+	resp.Status = cmp.Or(resp.Status, 200)
+	return m, resp, nil
+}
