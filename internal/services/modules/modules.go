@@ -558,6 +558,20 @@ func (h *Host) Panels(ctx context.Context, room models.Room, viewer Viewer) []Pa
 	return panels
 }
 
+// Panel renders one enabled module's box; ErrNoSuchModule when it has none.
+func (h *Host) Panel(ctx context.Context, room models.Room, id string, viewer Viewer) (string, error) {
+	mods, err := h.Enabled(room.ID)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(mods, func(m *Module) bool { return m.ID == id && m.Panel })
+	if i < 0 {
+		return "", ErrNoSuchModule
+	}
+	out, err := mods[i].call(ctx, room.ID, "panel", map[string]any{"room": h.roomInfo(room).For(id), "viewer": viewer})
+	return string(out), err
+}
+
 type Request struct {
 	Method string              `json:"method"`
 	Path   string              `json:"path"`

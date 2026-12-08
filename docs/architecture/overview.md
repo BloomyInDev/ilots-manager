@@ -84,6 +84,11 @@ Connects to its room like a tracker client:
   `to` (Unix ms) bounding what went unrecorded.
 - Presence stays in memory (who is online from `Join`/`Part`, goal from `SetNotify` on
   `_read_client_status_*`) and feeds the room page's dots.
+- The room page follows `/rooms/{id}/live`, a server-sent event stream: `feed` events carry new
+  activity lines (their `id` is the last event's, so a reconnect resumes), `status` events who is
+  online and whether the room runs. `internal/services/live` wakes each stream when its room
+  logs an event, someone's presence changes, or the room starts or stops. Module boxes are not
+  in the stream: the page fetches each again from `/rooms/{id}/panels/{module}` every 15 s.
 - Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,
   `CommandResult` and `AdminCommandResult`, which only answer us, and our own `Join`. A deathlink
   `Bounced` is logged as `DeathLink`. `internal/services/feed` turns the ids into names for the

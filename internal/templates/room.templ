@@ -254,16 +254,19 @@ templ RoomPage(v RoomView) {
 					}
 				</section>
 				for _, p := range v.Panels {
-				<section class="panel module-panel">
-					<h2>{ p.Module.Name }</h2>
-					@templ.Raw(p.HTML)
-				</section>
-			}
+					<section class="panel module-panel" data-src={ "/rooms/" + v.Room.ID + "/panels/" + p.Module.ID }>
+						<h2>{ p.Module.Name }</h2>
+						<div class="module-body">
+							@templ.Raw(p.HTML)
+						</div>
+					</section>
+				}
 			@activity(v.Room.ID, v.Feed)
 			</div>
 		</div>
 		<script src="/static/js/players.js" defer></script>
-		<script src="/static/js/feed.js" defer></script>
+		<script src="/static/js/live.js" defer></script>
+		<script src="/static/js/panels.js" defer></script>
 	}
 }
 

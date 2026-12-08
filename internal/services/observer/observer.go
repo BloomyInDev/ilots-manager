@@ -41,14 +41,17 @@ type Observer struct {
 	Retry time.Duration
 	// Record gets each logged event: a PrintJSON under its type, a deathlink as "DeathLink".
 	Record func(roomID, typ string, payload []byte)
+	// Changed runs after someone's online or goal status may have changed.
+	Changed func(roomID string)
 
 	mu      sync.Mutex
 	watches map[string]*watch
 }
 
 type watch struct {
-	cancel context.CancelFunc
-	record func(typ string, payload []byte)
+	cancel  context.CancelFunc
+	record  func(typ string, payload []byte)
+	changed func()
 
 	mu sync.Mutex
 	// clients counts connections per slot, any client kind, ours excluded. Part packets carry no
@@ -69,9 +72,13 @@ func (o *Observer) Watch(room Room) {
 		o.watches = map[string]*watch{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &watch{cancel: cancel, clients: map[int]int{}, status: map[int]int{}, record: func(string, []byte) {}}
+	w := &watch{cancel: cancel, clients: map[int]int{}, status: map[int]int{}, record: func(string, []byte) {},
+		changed: func() {}}
 	if o.Record != nil {
 		w.record = func(typ string, payload []byte) { o.Record(room.ID, typ, payload) }
+	}
+	if o.Changed != nil {
+		w.changed = func() { o.Changed(room.ID) }
 	}
 	o.watches[room.ID] = w
 	go o.run(ctx, w, room)
@@ -110,6 +117,9 @@ func (o *Observer) Forget(roomID string) {
 	o.mu.Unlock()
 	if ok {
 		w.cancel()
+		if o.Changed != nil {
+			o.Changed(roomID)
+		}
 	}
 }
 
@@ -143,6 +153,7 @@ func (o *Observer) run(ctx context.Context, w *watch, room Room) {
 			w.lost = time.Now()
 		}
 		w.mu.Unlock()
+		w.changed()
 		select {
 		case <-ctx.Done():
 			return
@@ -241,6 +252,7 @@ func (w *watch) session(ctx context.Context, room Room) error {
 					w.clients[p.Slot]--
 				}
 				w.mu.Unlock()
+				w.changed()
 			}
 		}
 	}
@@ -285,4 +297,5 @@ func (w *watch) setStatus(team int, key string, value json.RawMessage) {
 	w.mu.Lock()
 	w.status[slot] = status
 	w.mu.Unlock()
+	w.changed()
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
 	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
+	"github.com/bloomyindev/ilots-manager/internal/services/live"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/proxy"
@@ -74,6 +75,7 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	defer mods.Close(context.Background())
+	hub := live.New()
 	record := func(roomID, typ string, payload []byte) {
 		ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}
 		var err error
@@ -81,6 +83,7 @@ func serve(cfg config.Config) error {
 			slog.Error("record event", "room", roomID, "type", typ, "err", err)
 			return
 		}
+		hub.Notify(roomID)
 		room, err := database.Room(roomID)
 		if err != nil {
 			slog.Error("record event", "room", roomID, "err", err)
@@ -88,16 +91,20 @@ func serve(cfg config.Config) error {
 		}
 		mods.Dispatch(context.Background(), room, ev)
 	}
-	run.OnReady = func(id string) { record(id, "RoomWake", lifecycle("The room woke up.")) }
+	run.OnReady = func(id string) {
+		hub.Notify(id)
+		record(id, "RoomWake", lifecycle("The room woke up."))
+	}
 	run.OnExit = func(id string, ready bool) {
 		if err := eps.Release(id); err != nil {
 			slog.Error("release room addresses", "room", id, "err", err)
 		}
+		hub.Notify(id)
 		if ready {
 			record(id, "RoomSleep", lifecycle("The room went to sleep."))
 		}
 	}
-	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record}
+	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record, Changed: hub.Notify}
 	mods.Presence = func(roomID string) map[int]modules.Presence {
 		states := obs.States(roomID)
 		if states == nil {
@@ -142,6 +149,7 @@ func serve(cfg config.Config) error {
 		Tracker: trackerSvc,
 		Feed:    feedSvc,
 		Modules: mods,
+		Live:    hub,
 		Auth:    authSvc,
 		Local:   local,
 		OIDC:    oidcLogin,
@@ -149,6 +157,8 @@ func serve(cfg config.Config) error {
 	}
 
 	srv := &http.Server{Addr: cfg.Server.Addr, Handler: h.Router(static), ReadHeaderTimeout: 10 * time.Second}
+	// Room pages hold a stream open: Shutdown would wait for them forever.
+	srv.RegisterOnShutdown(hub.Close)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
 	defer stop()

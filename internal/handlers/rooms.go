@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -40,8 +39,8 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.With(h.requireManager).Get("/{id}/manage", h.manageRoom)
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Post("/{id}/claim", h.claimSlot)
-	r.Get("/{id}/status.json", h.roomStatus)
-	r.Get("/{id}/events", h.roomEvents)
+	r.Get("/{id}/live", h.roomLive)
+	r.Get("/{id}/panels/{module}", h.modulePanel)
 	r.With(h.requireManager).Get("/{id}/console", h.consoleLog)
 	r.With(h.requireManager).Post("/{id}/console", h.consoleCommand)
 	r.Get("/{id}/tracker", h.roomTracker)
@@ -287,13 +286,9 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 	render(w, r, resp.Status, templates.ModulePage(room, m.Name, resp.HTML))
 }
 
-func (h *Handlers) viewer(r *http.Request, room models.Room, slots []models.Slot) modules.Viewer {
-	return modules.Viewer{Manager: h.Auth.CanManage(r, room), Slots: claimedSlots(r, room, slots)}
-}
-
-// roomEvents gives the feed's polling the lines after ?after=, as list items.
-func (h *Handlers) roomEvents(w http.ResponseWriter, r *http.Request) {
-	room, _, ok := h.loadRoom(w, r)
+// modulePanel renders one module's box again, for the room page's polling.
+func (h *Handlers) modulePanel(w http.ResponseWriter, r *http.Request) {
+	room, slots, ok := h.loadRoom(w, r)
 	if !ok {
 		return
 	}
@@ -301,14 +296,22 @@ func (h *Handlers) roomEvents(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	lines, err := h.Feed.Lines(r.Context(), room.ID, after, feedSize)
+	html, err := h.Modules.Panel(r.Context(), room, chi.URLParam(r, "module"), h.viewer(r, room, slots))
+	if errors.Is(err, modules.ErrNoSuchModule) {
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	render(w, r, http.StatusOK, templates.FeedLines(lines))
+	_, _ = io.WriteString(w, html)
+}
+
+func (h *Handlers) viewer(r *http.Request, room models.Room, slots []models.Slot) modules.Viewer {
+	return modules.Viewer{Manager: h.Auth.CanManage(r, room), Slots: claimedSlots(r, room, slots)}
 }
 
 func (h *Handlers) consoleLog(w http.ResponseWriter, r *http.Request) {
@@ -335,24 +338,6 @@ func (h *Handlers) consoleCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/rooms/"+id+"/manage", http.StatusSeeOther)
-}
-
-// roomStatus feeds the room page's polling; it never wakes the room.
-func (h *Handlers) roomStatus(w http.ResponseWriter, r *http.Request) {
-	room, _, ok := h.loadRoom(w, r)
-	if !ok {
-		return
-	}
-	if !h.Auth.CanEnter(r, room) {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"running": h.Rooms.Running(room.ID),
-		"players": h.Rooms.PlayerStates(room.ID),
-	})
 }
 
 // enterRoom loads a room the visitor may see; anyone else is sent to its password form.
