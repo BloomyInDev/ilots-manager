@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -9,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
-// Config holds runtime configuration, sourced from ILOTS_* environment variables.
+// Config holds runtime configuration: defaults, then the YAML file, then ILOTS_* variables.
 type Config struct {
 	Addr    string
 	DataDir string
@@ -51,125 +54,201 @@ func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
 
 func (c Config) RoomsDir() string { return filepath.Join(c.DataDir, "rooms") }
 
-// Var is one variable the binary reads, with what it resolved to.
-type Var struct {
-	Name  string
-	Value string
+// Setting is one setting as `config print` shows it.
+type Setting struct {
+	Key    string
+	Env    string
+	Value  string
+	Source string
 }
 
-func Load() Config {
-	l := &loader{}
-	return l.load()
+const defaultFile = "ilots.yaml"
+
+// Load reads the file named by ILOTS_CONFIG, or ./ilots.yaml when it exists, then the environment.
+func Load() (Config, error) {
+	l, err := newLoader(false)
+	if err != nil {
+		return Config{}, err
+	}
+	return l.load(), nil
 }
 
-// Describe lists every variable from the reads themselves, so `config print` cannot drift.
-func Describe() []Var {
-	l := &loader{record: true}
+// Describe lists every setting from the reads themselves, so `config print` cannot drift.
+func Describe() ([]Setting, error) {
+	l, err := newLoader(true)
+	if err != nil {
+		return nil, err
+	}
 	l.load()
-	return l.vars
+	return l.settings, nil
 }
 
 type loader struct {
-	record bool
-	vars   []Var
+	record   bool
+	settings []Setting
+	// file holds the YAML's scalars by dotted key, such as "oidc.client_id".
+	file map[string]string
+	used map[string]bool
+}
+
+func newLoader(record bool) (*loader, error) {
+	l := &loader{record: record, file: map[string]string{}, used: map[string]bool{}}
+	path, explicit := os.LookupEnv("ILOTS_CONFIG")
+	if !explicit {
+		path = defaultFile
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) && !explicit {
+		return l, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("config file: %w", err)
+	}
+	var root map[string]any
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return nil, fmt.Errorf("config file %s: %w", path, err)
+	}
+	flatten("", root, l.file)
+	return l, nil
+}
+
+func flatten(prefix string, m map[string]any, out map[string]string) {
+	for k, v := range m {
+		key := k
+		if prefix != "" {
+			key = prefix + "." + k
+		}
+		if sub, ok := v.(map[string]any); ok {
+			flatten(key, sub, out)
+			continue
+		}
+		if v != nil {
+			out[key] = fmt.Sprint(v)
+		}
+	}
 }
 
 func (l *loader) load() Config {
-	minPort, maxPort := l.portRange("ILOTS_PORTS", 38281, 38380)
-	return Config{
-		Addr:    l.env("ILOTS_ADDR", ":8080"),
-		DataDir: l.env("ILOTS_DATA", "data"),
-		Auth:    l.choice("ILOTS_AUTH", "local", "oidc"),
+	cfg := Config{
+		Addr:    l.str("addr", "ILOTS_ADDR", ":8080"),
+		DataDir: l.str("data", "ILOTS_DATA", "data"),
+		Auth:    l.choice("auth", "ILOTS_AUTH", "local", "oidc"),
 		OIDC: OIDC{
-			Issuer:       l.env("ILOTS_OIDC_ISSUER", ""),
-			ClientID:     l.env("ILOTS_OIDC_CLIENT_ID", ""),
-			ClientSecret: l.secret("ILOTS_OIDC_CLIENT_SECRET"),
-			Label:        l.env("ILOTS_OIDC_LABEL", "Single sign-on"),
-			PublicURL:    strings.TrimSuffix(l.env("ILOTS_PUBLIC_URL", "http://localhost:8080"), "/"),
-			AdminGroup:   l.env("ILOTS_OIDC_ADMIN_GROUP", ""),
+			Issuer:       l.str("oidc.issuer", "ILOTS_OIDC_ISSUER", ""),
+			ClientID:     l.str("oidc.client_id", "ILOTS_OIDC_CLIENT_ID", ""),
+			ClientSecret: l.secret("oidc.client_secret", "ILOTS_OIDC_CLIENT_SECRET"),
+			Label:        l.str("oidc.label", "ILOTS_OIDC_LABEL", "Single sign-on"),
+			PublicURL:    strings.TrimSuffix(l.str("oidc.public_url", "ILOTS_PUBLIC_URL", "http://localhost:8080"), "/"),
+			AdminGroup:   l.str("oidc.admin_group", "ILOTS_OIDC_ADMIN_GROUP", ""),
 		},
-		PublicHost:    l.env("ILOTS_PUBLIC_HOST", "localhost"),
-		BindHost:      l.env("ILOTS_BIND_HOST", "0.0.0.0"),
-		PortMin:       minPort,
-		PortMax:       maxPort,
-		IdleShutdown:  l.duration("ILOTS_IDLE_SHUTDOWN", 2*time.Hour),
-		Archipelago:   l.env("ILOTS_ARCHIPELAGO", "third_party/archipelago"),
-		Python:        l.env("ILOTS_PYTHON", "third_party/.venv/bin/python"),
-		SecureCookies: l.boolean("ILOTS_SECURE_COOKIES", true),
-		Modules:       l.env("ILOTS_MODULES", "modules"),
+		PublicHost: l.str("public_host", "ILOTS_PUBLIC_HOST", "localhost"),
+		BindHost:   l.str("bind_host", "ILOTS_BIND_HOST", "0.0.0.0"),
 	}
+	cfg.PortMin, cfg.PortMax = l.portRange("ports", "ILOTS_PORTS", 38281, 38380)
+	cfg.IdleShutdown = l.duration("idle_shutdown", "ILOTS_IDLE_SHUTDOWN", 2*time.Hour)
+	cfg.SecureCookies = l.boolean("secure_cookies", "ILOTS_SECURE_COOKIES", true)
+	cfg.Archipelago = l.str("archipelago", "ILOTS_ARCHIPELAGO", "third_party/archipelago")
+	cfg.Python = l.str("python", "ILOTS_PYTHON", "third_party/.venv/bin/python")
+	cfg.Modules = l.str("modules", "ILOTS_MODULES", "modules")
+	l.warnUnknown()
+	return cfg
 }
 
-func (l *loader) env(key, fallback string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		v = fallback
+// raw resolves one setting: the environment wins over the file, which wins over the default.
+func (l *loader) raw(key, env, fallback string) (string, string) {
+	l.used[key] = true
+	if v := os.Getenv(env); v != "" {
+		return v, "env"
 	}
-	l.note(key, v)
+	if v, ok := l.file[key]; ok {
+		return v, "file"
+	}
+	return fallback, "default"
+}
+
+func (l *loader) str(key, env, fallback string) string {
+	v, src := l.raw(key, env, fallback)
+	l.note(key, env, v, src)
 	return v
 }
 
 // choice reads one of allowed, the first being the default.
-func (l *loader) choice(key string, allowed ...string) string {
-	raw := l.env(key, allowed[0])
-	if !slices.Contains(allowed, raw) {
-		l.warn(key, raw, allowed[0])
-		return allowed[0]
+func (l *loader) choice(key, env string, allowed ...string) string {
+	v, src := l.raw(key, env, allowed[0])
+	if !slices.Contains(allowed, v) {
+		l.warn(key, v, allowed[0])
+		v, src = allowed[0], "default"
 	}
-	return raw
+	l.note(key, env, v, src)
+	return v
 }
 
-func (l *loader) secret(key string) string {
-	v := os.Getenv(key)
+func (l *loader) secret(key, env string) string {
+	v, src := l.raw(key, env, "")
 	shown := "(unset)"
 	if v != "" {
 		shown = "(set)"
 	}
-	l.note(key, shown)
+	l.note(key, env, shown, src)
 	return v
 }
 
-func (l *loader) duration(key string, fallback time.Duration) time.Duration {
-	raw := l.env(key, fallback.String())
+func (l *loader) duration(key, env string, fallback time.Duration) time.Duration {
+	raw, src := l.raw(key, env, fallback.String())
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
 		l.warn(key, raw, fallback.String())
-		return fallback
+		d, src = fallback, "default"
 	}
+	l.note(key, env, d.String(), src)
 	return d
 }
 
-func (l *loader) boolean(key string, fallback bool) bool {
-	raw := l.env(key, strconv.FormatBool(fallback))
+func (l *loader) boolean(key, env string, fallback bool) bool {
+	raw, src := l.raw(key, env, strconv.FormatBool(fallback))
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
 		l.warn(key, raw, strconv.FormatBool(fallback))
-		return fallback
+		v, src = fallback, "default"
 	}
+	l.note(key, env, strconv.FormatBool(v), src)
 	return v
 }
 
-func (l *loader) portRange(key string, fallbackMin, fallbackMax int) (int, int) {
+func (l *loader) portRange(key, env string, fallbackMin, fallbackMax int) (int, int) {
 	fallback := fmt.Sprintf("%d-%d", fallbackMin, fallbackMax)
-	raw := l.env(key, fallback)
+	raw, src := l.raw(key, env, fallback)
 	lo, hi, ok := strings.Cut(raw, "-")
-	minPort, errMin := strconv.Atoi(lo)
-	maxPort, errMax := strconv.Atoi(hi)
+	minPort, errMin := strconv.Atoi(strings.TrimSpace(lo))
+	maxPort, errMax := strconv.Atoi(strings.TrimSpace(hi))
 	if !ok || errMin != nil || errMax != nil || minPort < 1 || maxPort > 65535 || minPort > maxPort {
 		l.warn(key, raw, fallback)
-		return fallbackMin, fallbackMax
+		minPort, maxPort, src = fallbackMin, fallbackMax, "default"
 	}
+	l.note(key, env, fmt.Sprintf("%d-%d", minPort, maxPort), src)
 	return minPort, maxPort
 }
 
-func (l *loader) note(key, v string) {
+func (l *loader) note(key, env, v, src string) {
 	if l.record {
-		l.vars = append(l.vars, Var{Name: key, Value: v})
+		l.settings = append(l.settings, Setting{Key: key, Env: env, Value: v, Source: src})
 	}
 }
 
 func (l *loader) warn(key, raw, fallback string) {
 	if !l.record {
-		slog.Warn("malformed variable, using default", "var", key, "value", raw, "default", fallback)
+		slog.Warn("malformed setting, using default", "setting", key, "value", raw, "default", fallback)
+	}
+}
+
+// warnUnknown catches typos in the file, which would otherwise be ignored silently.
+func (l *loader) warnUnknown() {
+	if l.record {
+		return
+	}
+	for key := range l.file {
+		if !l.used[key] {
+			slog.Warn("unknown setting in the config file", "setting", key)
+		}
 	}
 }

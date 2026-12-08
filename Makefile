@@ -39,12 +39,9 @@ run: build modules
 	./$(BIN)
 
 ## dev: run the server under air, rebuilt and restarted on every change (css included).
-## Data in .dev/data, admin account dev/dev (created on first run), plain-http cookies,
-## localhost only; any ILOTS_* you export wins.
-dev: export ILOTS_DATA ?= $(DEV_DIR)/data
-dev: export ILOTS_AUTH ?= local
-dev: export ILOTS_SECURE_COOKIES ?= false
-dev: export ILOTS_ADDR ?= 127.0.0.1:8080
+## Settings in tools/dev/ilots.yaml (data in .dev/data, localhost only), admin account dev/dev
+## created on first run; any ILOTS_* you export wins.
+dev: export ILOTS_CONFIG ?= tools/dev/ilots.yaml
 dev: generate modules
 	printf '%s\n' $(DEV_PASSWORD) | go run $(PKG) user add --admin --exist-ok $(DEV_USER)
 	go tool air

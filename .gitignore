@@ -8,3 +8,4 @@
 *_templ.go
 /.dev/
 /modules/*.wasm
+/ilots.yaml

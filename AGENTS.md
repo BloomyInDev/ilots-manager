@@ -41,7 +41,7 @@ make generate # templ -> *_templ.go; gitignored, so a fresh checkout needs it fi
 make build    # generate + CGO_ENABLED=0 go build -> bin/ilots-manager
 make run      # build + run
 make modules  # modules/<name>/ -> modules/<name>.wasm (plain Go, wasip1); run and dev build them first
-make dev      # go tool air on 127.0.0.1:8080, data in .dev/, admin account dev/dev; ILOTS_* env overrides
+make dev      # go tool air with tools/dev/ilots.yaml (127.0.0.1:8080, data in .dev/), admin account dev/dev
 make dev-room # upload a demo 4-player room to the running make dev (generates the seed once)
 make test     # go test ./...
 make lint     # golangci-lint run, gofmt included
@@ -58,16 +58,17 @@ release needs it.
 
 CLI subcommands on the binary itself, `serve` being the default:
 ```
-config print   # every ILOTS_* variable and what it resolved to
+config print   # every setting, its ILOTS_* variable, its value and where it came from
 user add [--admin] [--exist-ok] <name>   # local account; password from the terminal or stdin
 user list | passwd <name> | admin [--revoke] <name> | delete <name>
 ```
 One action per file in `cmd/server/`.
 
-### A new `ILOTS_*` variable
+### A new setting
 
-`internal/config/config.go` reads it through the loader, so `config print` lists it.
-Read it nowhere else.
+Settings come from defaults, then `ilots.yaml` (or `ILOTS_CONFIG`), then their `ILOTS_*`
+variable. Add one in `internal/config/config.go` through the loader, with both its YAML key
+and its variable, so `config print` lists it, and in `example.ilots.yaml`. Read it nowhere else.
 
 ## Conventions
 

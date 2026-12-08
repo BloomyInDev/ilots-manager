@@ -7,8 +7,12 @@ import (
 )
 
 func configPrint() error {
-	for _, v := range config.Describe() {
-		fmt.Printf("%s\t%s\n", v.Name, v.Value)
+	settings, err := config.Describe()
+	if err != nil {
+		return err
+	}
+	for _, s := range settings {
+		fmt.Printf("%s\t%s\t%s\t%s\n", s.Key, s.Env, s.Value, s.Source)
 	}
 	return nil
 }

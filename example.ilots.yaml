@@ -1,0 +1,25 @@
+# Copy to ilots.yaml (or point ILOTS_CONFIG at it). Every key is optional; the values shown are
+# the defaults. Any key can be overridden by its ILOTS_* variable: `ilots-manager config print`
+# lists them all with where each value came from.
+
+addr: ":8080"                 # ILOTS_ADDR, the web UI
+data: data                    # ILOTS_DATA, database and rooms
+auth: local                   # ILOTS_AUTH, local or oidc
+
+oidc:                         # used when auth is oidc
+  issuer: ""                  # ILOTS_OIDC_ISSUER
+  client_id: ""               # ILOTS_OIDC_CLIENT_ID
+  client_secret: ""           # ILOTS_OIDC_CLIENT_SECRET; better passed in the environment
+  label: Single sign-on       # ILOTS_OIDC_LABEL
+  public_url: http://localhost:8080   # ILOTS_PUBLIC_URL, this site's address
+  admin_group: ""             # ILOTS_OIDC_ADMIN_GROUP
+
+public_host: localhost        # ILOTS_PUBLIC_HOST, what players type
+bind_host: 0.0.0.0            # ILOTS_BIND_HOST, where MultiServer listens
+ports: 38281-38380            # ILOTS_PORTS
+idle_shutdown: 2h             # ILOTS_IDLE_SHUTDOWN, a room nobody plays in sleeps after this
+secure_cookies: true          # ILOTS_SECURE_COOKIES, off only for plain HTTP on a LAN address
+
+archipelago: third_party/archipelago        # ILOTS_ARCHIPELAGO
+python: third_party/.venv/bin/python        # ILOTS_PYTHON
+modules: modules              # ILOTS_MODULES, *.wasm loaded at startup

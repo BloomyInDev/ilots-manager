@@ -11,7 +11,11 @@ import (
 )
 
 func main() {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
 
 	cmd := &cli.Command{
 		Name:  "ilots-manager",
