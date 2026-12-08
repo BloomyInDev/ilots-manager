@@ -455,7 +455,7 @@ td.actions {
 
 td.actions .claim {
 	display: inline;
-	margin: 0;
+	margin: 0 0.25rem 0 0;
 }
 
 tr.mine td {
