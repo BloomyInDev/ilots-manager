@@ -3,14 +3,16 @@ package models
 import "time"
 
 type Room struct {
-	ID             string    `db:"id"`
-	Name           string    `db:"name"`
-	Password       string    `db:"password"`
-	ServerPassword string    `db:"server_password"`
-	Port           int       `db:"port"`
-	SeedName       string    `db:"seed_name"`
-	APVersion      string    `db:"ap_version"`
-	CreatedAt      time.Time `db:"-"`
+	ID             string `db:"id"`
+	Name           string `db:"name"`
+	Password       string `db:"password"`
+	ServerPassword string `db:"server_password"`
+	Port           int    `db:"port"`
+	SeedName       string `db:"seed_name"`
+	APVersion      string `db:"ap_version"`
+	// OwnerID is nil for a room made before accounts existed and not yet claimed.
+	OwnerID   *int64    `db:"owner_id"`
+	CreatedAt time.Time `db:"-"`
 }
 
 type Slot struct {
@@ -27,4 +29,14 @@ type Event struct {
 	Time    time.Time
 	Type    string
 	Payload []byte
+}
+
+type User struct {
+	ID       int64  `db:"id"`
+	Username string `db:"username"`
+	// OIDCSub is empty for a local account.
+	OIDCSub      string    `db:"oidc_sub"`
+	PasswordHash string    `db:"password_hash"`
+	Admin        bool      `db:"admin"`
+	CreatedAt    time.Time `db:"-"`
 }

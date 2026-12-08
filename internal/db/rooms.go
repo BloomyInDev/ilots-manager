@@ -37,9 +37,9 @@ func (db *DB) CreateRoom(room models.Room, slots []models.Slot) (err error) {
 		}
 	}()
 
-	_, err = tx.Exec(`INSERT INTO rooms (id, name, password, server_password, port, seed_name, ap_version, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		room.ID, room.Name, room.Password, room.ServerPassword, room.Port, room.SeedName, room.APVersion,
+	_, err = tx.Exec(`INSERT INTO rooms (id, name, password, server_password, port, seed_name, ap_version, owner_id,
+		created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		room.ID, room.Name, room.Password, room.ServerPassword, room.Port, room.SeedName, room.APVersion, room.OwnerID,
 		room.CreatedAt.Unix())
 	switch sqliteCode(err) {
 	case sqliteConstraintPrimaryKey:
@@ -73,8 +73,16 @@ func (db *DB) Room(id string) (models.Room, error) {
 }
 
 func (db *DB) Rooms() ([]models.Room, error) {
+	return db.rooms(`SELECT * FROM rooms ORDER BY created_at DESC`)
+}
+
+func (db *DB) RoomsOwnedBy(userID int64) ([]models.Room, error) {
+	return db.rooms(`SELECT * FROM rooms WHERE owner_id = ? ORDER BY created_at DESC`, userID)
+}
+
+func (db *DB) rooms(query string, args ...any) ([]models.Room, error) {
 	var rows []roomRow
-	if err := db.read.Select(&rows, `SELECT * FROM rooms ORDER BY created_at DESC`); err != nil {
+	if err := db.read.Select(&rows, query, args...); err != nil {
 		return nil, err
 	}
 	rooms := make([]models.Room, len(rows))
