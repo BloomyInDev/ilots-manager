@@ -22,8 +22,12 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/templates"
 )
 
-// feedSize is how many events the room page shows; older ones stay in the DB.
-const feedSize = 200
+const (
+	// feedSize is how many events the room page shows; older ones stay in the DB.
+	feedSize = 200
+	// consoleTail is how much server output the console shows.
+	consoleTail = 64 << 10
+)
 
 // maxUpload matches WebHost's limit; a seed with dozens of patch files stays well under it.
 const maxUpload = 64 << 20
@@ -37,6 +41,8 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Get("/{id}/status.json", h.roomStatus)
 	r.Get("/{id}/events", h.roomEvents)
+	r.With(h.Auth.RequireAdmin).Get("/{id}/console", h.consoleLog)
+	r.With(h.Auth.RequireAdmin).Post("/{id}/console", h.consoleCommand)
 	r.Get("/{id}/tracker", h.roomTracker)
 	r.Get("/{id}/tracker/{slot}", h.playerTracker)
 	r.Get("/{id}/files/{name}", h.roomFile)
@@ -147,8 +153,13 @@ func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	log, err := h.Rooms.ServerLog(room.ID, consoleTail)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
 	render(w, r, http.StatusOK, templates.RoomManage(templates.ManageView{
-		Room: room, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID)}))
+		Room: room, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID), Log: log}))
 }
 
 // roomEvents gives the feed's polling the lines after ?after=, as list items.
@@ -169,6 +180,32 @@ func (h *Handlers) roomEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	render(w, r, http.StatusOK, templates.FeedLines(lines))
+}
+
+func (h *Handlers) consoleLog(w http.ResponseWriter, r *http.Request) {
+	log, err := h.Rooms.ServerLog(chi.URLParam(r, "id"), consoleTail)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, log)
+}
+
+func (h *Handlers) consoleCommand(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	// One line: a newline would type a second command.
+	line := strings.TrimSpace(strings.SplitN(r.FormValue("command"), "\n", 2)[0])
+	if line != "" && !h.Rooms.Console(id, line) {
+		http.Error(w, "the room is asleep", http.StatusConflict)
+		return
+	}
+	if r.Header.Get("Accept") == "text/plain" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/rooms/"+id+"/manage", http.StatusSeeOther)
 }
 
 // roomStatus feeds the room page's polling; it never wakes the room.

@@ -725,7 +725,8 @@ tfoot td {
 	min-width: 0;
 }
 
-.activity h2 {
+.activity h2,
+.console h2 {
 	margin-bottom: 0.5rem;
 }
 
@@ -785,4 +786,29 @@ tfoot td {
 .feed li[data-type="Chat"] .feed-text,
 .feed li[data-type="ServerChat"] .feed-text {
 	font-style: italic;
+}
+
+.console-log {
+	margin: 0.75rem 0;
+	padding: 0.75rem;
+	max-height: 24rem;
+	overflow: auto;
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	font-family: var(--mono);
+	font-size: 0.8125rem;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.console-form {
+	display: flex;
+	gap: 0.5rem;
+}
+
+.console-form input {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--mono);
 }

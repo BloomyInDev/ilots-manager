@@ -3,6 +3,7 @@ package rooms
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
@@ -178,6 +179,36 @@ func (s *Service) SavePath(id string) string { return filepath.Join(s.roomDir(id
 
 // RequestSave asks a running room to write its save now; false when it sleeps.
 func (s *Service) RequestSave(id string) bool { return s.Runner.Command(id, "/save") }
+
+// Console types a server command, as the owner would in MultiServer's terminal; false when asleep.
+func (s *Service) Console(id, line string) bool { return s.Runner.Command(id, line) }
+
+// ServerLog is the end of the room's server output, at most limit bytes, cut at a line start.
+func (s *Service) ServerLog(id string, limit int64) (string, error) {
+	f, err := os.Open(filepath.Join(s.roomDir(id), "server.log"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	start := max(fi.Size()-limit, 0)
+	data := make([]byte, fi.Size()-start)
+	if _, err := f.ReadAt(data, start); err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	if start > 0 {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			data = data[i+1:]
+		}
+	}
+	return string(data), nil
+}
 
 // PlayerStates is nil while the room sleeps: nobody can be online then.
 func (s *Service) PlayerStates(id string) map[int]observer.State { return s.Observer.States(id) }

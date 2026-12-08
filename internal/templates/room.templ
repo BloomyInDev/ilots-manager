@@ -29,6 +29,7 @@ type ManageView struct {
 	Room    models.Room
 	Running bool
 	Spoiler string
+	Log     string
 }
 
 // patchSlot matches the slot in a patch file name, as Generate writes it: AP_<seed>_P3_<name>.ext
@@ -80,6 +81,13 @@ func splitAddress(addr string) (string, string) {
 		return addr[:i], addr[i:]
 	}
 	return addr, ""
+}
+
+func consolePlaceholder(running bool) string {
+	if running {
+		return "/players"
+	}
+	return "The room is asleep: open its page to wake it"
 }
 
 func fileURL(roomID, name string) templ.SafeURL {
@@ -246,6 +254,15 @@ templ RoomManage(v ManageView) {
 				</dd>
 			</dl>
 		</section>
+		<section class="panel console">
+			<h2>Console</h2>
+			<p class="muted">Commands go to the room's MultiServer, as if typed in its terminal: <code>/help</code> lists them.</p>
+			<pre class="console-log" data-src={ "/rooms/" + v.Room.ID + "/console" }>{ v.Log }</pre>
+			<form class="console-form" method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/console") }>
+				<input type="text" name="command" aria-label="Server command" placeholder={ consolePlaceholder(v.Running) } autocomplete="off" required disabled?={ !v.Running }/>
+				<button class="btn" type="submit" disabled?={ !v.Running }>Send</button>
+			</form>
+		</section>
 		<section class="panel danger-zone">
 			<h2>Delete room</h2>
 			<p class="muted">Stops the server and removes the seed, the save and every file. Players lose their progress.</p>
@@ -257,5 +274,6 @@ templ RoomManage(v ManageView) {
 				<button class="btn btn-danger" type="submit">Delete room</button>
 			</form>
 		</section>
+		<script src="/static/js/console.js" defer></script>
 	}
 }
