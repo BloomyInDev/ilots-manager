@@ -107,7 +107,8 @@ func (r *Runner) start(room Room) (*proc, error) {
 		return nil, fmt.Errorf("open room log: %w", err)
 	}
 
-	args := []string{"-W", "ignore", "MultiServer.py", room.Seed,
+	// -u: console command results are print()ed, and a piped stdout would hold them in a buffer.
+	args := []string{"-u", "-W", "ignore", "MultiServer.py", room.Seed,
 		"--host", r.BindHost,
 		"--port", strconv.Itoa(room.Port),
 		"--server_password", room.ServerPassword,
