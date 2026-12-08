@@ -3,7 +3,6 @@ package observer
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,21 +19,14 @@ import (
 )
 
 // startRoom runs the repo's MultiServer on the 2-player ChecksFinder seed (Alice, Bob).
-func startRoom(t *testing.T) (*runner.Runner, runner.Room) {
+func startRoom(t *testing.T) (*runner.Runner, Room) {
 	t.Helper()
 	python := "../../../third_party/.venv/bin/python"
 	if _, err := os.Stat(python); err != nil {
 		t.Skip("no Archipelago venv; run make archipelago")
 	}
-	r := &runner.Runner{Python: python, Archipelago: "../../../third_party/archipelago", BindHost: "127.0.0.1",
+	r := &runner.Runner{Python: python, Archipelago: "../../../third_party/archipelago",
 		IdleShutdown: time.Hour, ReadyTimeout: 30 * time.Second}
-
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
 
 	dir := t.TempDir()
 	data, err := os.ReadFile("../apexport/testdata/checksfinder-2p.zip")
@@ -45,13 +37,14 @@ func startRoom(t *testing.T) (*runner.Runner, runner.Room) {
 	if err := os.WriteFile(seed, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	room := runner.Room{ID: "obs", Port: port, Password: "pw", ServerPassword: "admin", Seed: seed,
+	room := runner.Room{ID: "obs", Password: "pw", ServerPassword: "admin", Seed: seed,
 		LogFile: filepath.Join(dir, "server.log")}
-	if err := r.Ensure(context.Background(), room); err != nil {
+	port, err := r.Ensure(context.Background(), room)
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { r.Stop(room.ID, 10*time.Second) })
-	return r, room
+	return r, Room{ID: room.ID, Port: port, Password: "pw", SlotName: "Alice"}
 }
 
 // player connects like a real game client and returns the connection.
@@ -89,7 +82,7 @@ func TestObserverFollowsPlayers(t *testing.T) {
 	r, room := startRoom(t)
 	o := &Observer{Alive: r.Running, Retry: 200 * time.Millisecond}
 	defer o.Close()
-	o.Watch(Room{ID: room.ID, Port: room.Port, Password: "pw", SlotName: "Alice"})
+	o.Watch(room)
 
 	// The observer sits on Alice's slot; that must not count as Alice being online.
 	time.Sleep(time.Second)
@@ -138,7 +131,7 @@ func TestObserverRecordsEvents(t *testing.T) {
 	rec := &recorder{}
 	o := &Observer{Alive: r.Running, Retry: 200 * time.Millisecond, Record: rec.record}
 	defer o.Close()
-	o.Watch(Room{ID: room.ID, Port: room.Port, Password: "pw", SlotName: "Alice"})
+	o.Watch(room)
 	time.Sleep(time.Second)
 
 	bob := player(t, room.Port, "Bob")
@@ -167,7 +160,7 @@ func TestObserverStopsWithItsRoom(t *testing.T) {
 	r, room := startRoom(t)
 	o := &Observer{Alive: r.Running, Retry: 200 * time.Millisecond}
 	defer o.Close()
-	o.Watch(Room{ID: room.ID, Port: room.Port, Password: "pw", SlotName: "Alice"})
+	o.Watch(room)
 	time.Sleep(500 * time.Millisecond)
 
 	r.Stop(room.ID, 10*time.Second)
@@ -181,7 +174,7 @@ func TestObserverRefusedWithWrongPassword(t *testing.T) {
 	w := &watch{clients: map[int]int{}, status: map[int]int{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := w.session(ctx, Room{ID: room.ID, Port: room.Port, Password: "wrong", SlotName: "Alice"})
+	err := w.session(ctx, Room{ID: room.ID, Port: room.Port, Password: "wrong", SlotName: room.SlotName})
 	if err == nil || !isRefused(err) {
 		t.Fatalf("want a refusal, got %v", err)
 	}

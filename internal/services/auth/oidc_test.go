@@ -115,8 +115,7 @@ func TestOIDCLogin(t *testing.T) {
 	p := newFakeProvider(t)
 	database := openDB(t)
 	addUser(t, database, "alice", "pw", true)
-	o, err := NewOIDC(context.Background(), config.OIDC{Issuer: p.srv.URL, ClientID: "ilots", ClientSecret: "s",
-		PublicURL: "http://ilots.test"}, database, false)
+	o, err := NewOIDC(context.Background(), config.OIDC{Issuer: p.srv.URL, ClientID: "ilots", ClientSecret: "s"}, "http://ilots.test", database, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +146,7 @@ func TestOIDCLogin(t *testing.T) {
 func TestOIDCAdminGroup(t *testing.T) {
 	p := newFakeProvider(t)
 	database := openDB(t)
-	o, err := NewOIDC(context.Background(), config.OIDC{Issuer: p.srv.URL, ClientID: "ilots", ClientSecret: "s",
-		PublicURL: "http://ilots.test", AdminGroup: "ilots-admins"}, database, false)
+	o, err := NewOIDC(context.Background(), config.OIDC{Issuer: p.srv.URL, ClientID: "ilots", ClientSecret: "s", AdminGroup: "ilots-admins"}, "http://ilots.test", database, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,8 +177,7 @@ func TestOIDCWithoutAdminGroupKeepsTheCLIsChoice(t *testing.T) {
 	p := newFakeProvider(t)
 	p.groups = []string{"ilots-admins"}
 	database := openDB(t)
-	o, err := NewOIDC(context.Background(), config.OIDC{Issuer: p.srv.URL, ClientID: "ilots", ClientSecret: "s",
-		PublicURL: "http://ilots.test"}, database, false)
+	o, err := NewOIDC(context.Background(), config.OIDC{Issuer: p.srv.URL, ClientID: "ilots", ClientSecret: "s"}, "http://ilots.test", database, false)
 	if err != nil {
 		t.Fatal(err)
 	}

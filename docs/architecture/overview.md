@@ -16,6 +16,7 @@ tracker, and WASM modules on top (deathlink counter first).
 | Players | Anonymous. Room link plus one password, the same for the page and the game. |
 | Modules | WASM, trusted: whoever installs a module owns the consequences. No sanitizer, no CSP. |
 | Module HTML | Module routes return raw HTML, rendered inside a wrapper box in the room layout. |
+| Game traffic | MultiServer listens on `127.0.0.1` only. A built-in proxy relays each player's websocket from the configured entry points (hostname, port pool, IP pool). |
 
 ## Architecture
 
@@ -25,8 +26,9 @@ browser ──HTTP──> ilots-manager (Go)
                     ├─ store: SQLite
                     ├─ runner: starts/stops one MultiServer.py per room
                     ├─ observer: one websocket client per running room ──> event log
-                    └─ modules: WASM, fed from the event log
-game clients ──ws──> MultiServer.py (one per room, own port or own IPv6)
+                    ├─ modules: WASM, fed from the event log
+                    └─ proxy: entry points ──> the room's 127.0.0.1 port
+game clients ──ws──> proxy ──ws──> MultiServer.py (one per room, private port)
 ```
 
 ### Runner
@@ -34,7 +36,7 @@ game clients ──ws──> MultiServer.py (one per room, own port or own IPv6)
 Starts a room with:
 
 ```
-python MultiServer.py data/rooms/<id>/seed.zip --host <ip> --port <port> \
+python MultiServer.py data/rooms/<id>/seed.zip --host 127.0.0.1 --port <free port> \
   --password <room password> --server_password <generated admin password> \
   --auto_shutdown <seconds>
 ```
@@ -47,7 +49,7 @@ Two upstream behaviors (0.6.8) shape this:
   room's password means sending the console command to the running server, not restarting
   it with a new flag.
 
-- A room keeps its port (or IPv6) for life. WebHost picks a new one on each restart; we don't.
+- The private port is new on each start and nobody outside sees it: players use entry points.
 - `--auto_shutdown` makes MultiServer exit after that long without activity. The runner
   sees the exit and marks the room sleeping. Opening the room page wakes it.
 - Progress lives in the `.apsave`, so sleep and restarts lose nothing.
@@ -127,6 +129,27 @@ ABI v1, JSON in, JSON out:
 - Admin under `oidc`: with `ILOTS_OIDC_ADMIN_GROUP` set, membership of that group decides at
   every login, and `user admin` refuses OIDC accounts. Leaving the group drops admin at the next
   login; a session already open keeps it until it ends. Unset, `user admin <name>` decides.
+### Entry points
+
+`entrypoints:` in `ilots.yaml` lists the ways players reach rooms; several of any type mix freely.
+Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
+
+| Type | Listens on | Player types | Room found by |
+|---|---|---|---|
+| `domain` | `listen`, one address for every room | `<id>.ap.example.org:<public_port>` | the `{room}` part of the Host header |
+| `port_pool` | `listen_ip`, one listener per port | `public_host:<public port>` | the port's lease |
+| `ip_pool` | one listener per IP, all on `port` | `<ip>:<port>` | the IP's lease |
+
+- A lease ties a pool slot to a room in the `leases` table. Waking a room leases one slot per
+  pool: the one it held last, else a never used one, else the one idle the longest. A full pool
+  gives no address in it; the room page says so.
+- `lease: wake` (default) hands the slot back when the room sleeps; it stays the room's "last" one,
+  so the same address usually comes back. `permanent` keeps it while the room exists.
+- A connection to a slot wakes the room that holds it or held it last, so a sleeping room is
+  reachable from its old address. A browser opening a game address is sent to the room page.
+- `public_ports` maps pool ports to what a forwarder in front (a VPS) exposes, when they differ.
+  The forwarder itself stays out of this app: it forwards the whole pool statically.
+
 - Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for 30 days.
 - Rooms made before accounts existed have no owner; the first account created takes them.
 - The owner and admins manage a room (manage page, console, modules, delete, spoiler) and
@@ -138,7 +161,8 @@ ABI v1, JSON in, JSON out:
 |---|---|
 | `users` | id, username (unique, any case), oidc_sub (nullable), password_hash, admin, created_at |
 | `sessions` | token_hash, user_id, expires_at |
-| `rooms` | id (slug), name, owner_id, password, server_password, port, seed_name, ap_version, created_at |
+| `rooms` | id (slug), name, owner_id, password, server_password, seed_name, ap_version, created_at |
+| `leases` | entrypoint, slot (port or IP), room_id, active, last_used |
 | `slots` | room_id, slot, name, game, type |
 | `events` | id, room_id, ts, type, payload (JSON) |
 | `room_modules` | room_id, module (a row means enabled) |
@@ -173,6 +197,4 @@ them if the tracker matters more.
 
 ## Open questions
 
-- Port range on the FortiGate or one IPv6 per room. The runner takes `host` and `port` per
-  room either way, so this can wait until deployment.
 - Where it runs: a new standard CT (`ct-archipelago`, ~1 GB) is the likely answer.

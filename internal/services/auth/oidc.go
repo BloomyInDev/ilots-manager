@@ -43,7 +43,7 @@ type OIDC struct {
 }
 
 // NewOIDC fetches the provider's discovery document, so a wrong issuer fails at startup.
-func NewOIDC(ctx context.Context, cfg config.OIDC, database *db.DB, secureCookies bool) (*OIDC, error) {
+func NewOIDC(ctx context.Context, cfg config.OIDC, publicURL string, database *db.DB, secureCookies bool) (*OIDC, error) {
 	if cfg.Issuer == "" || cfg.ClientID == "" {
 		return nil, errors.New("ILOTS_AUTH is oidc but ILOTS_OIDC_ISSUER or ILOTS_OIDC_CLIENT_ID is empty")
 	}
@@ -61,7 +61,7 @@ func NewOIDC(ctx context.Context, cfg config.OIDC, database *db.DB, secureCookie
 		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		oauth: oauth2.Config{
 			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: provider.Endpoint(),
-			RedirectURL: cfg.PublicURL + CallbackPath, Scopes: scopes,
+			RedirectURL: publicURL + CallbackPath, Scopes: scopes,
 		},
 	}, nil
 }

@@ -25,26 +25,6 @@ func writeConfig(t *testing.T, content string) {
 	t.Setenv("ILOTS_CONFIG", path)
 }
 
-func TestPortRange(t *testing.T) {
-	cases := []struct {
-		raw      string
-		min, max int
-	}{
-		{"40000-40010", 40000, 40010},
-		{"40010-40000", 38281, 38380},
-		{"0-10", 38281, 38380},
-		{"40000", 38281, 38380},
-		{"a-b", 38281, 38380},
-	}
-	for _, c := range cases {
-		t.Setenv("ILOTS_PORTS", c.raw)
-		cfg := load(t)
-		if cfg.PortMin != c.min || cfg.PortMax != c.max {
-			t.Errorf("%q: got %d-%d, want %d-%d", c.raw, cfg.PortMin, cfg.PortMax, c.min, c.max)
-		}
-	}
-}
-
 func TestDescribeHidesSecrets(t *testing.T) {
 	writeConfig(t, "oidc:\n  client_secret: from-file\n")
 	t.Setenv("ILOTS_OIDC_CLIENT_SECRET", "hunter2")
@@ -75,7 +55,7 @@ addr: 127.0.0.1:9999
 data: /srv/ilots
 idle_shutdown: 30m
 secure_cookies: false
-ports: 40000-40009
+public_url: https://ilots.example/
 oidc:
   issuer: https://auth.example
   client_id: ilots
@@ -83,7 +63,7 @@ oidc:
 	t.Setenv("ILOTS_DATA", "/override")
 	cfg := load(t)
 	if cfg.Addr != "127.0.0.1:9999" || cfg.DataDir != "/override" || cfg.IdleShutdown.Minutes() != 30 ||
-		cfg.SecureCookies || cfg.PortMin != 40000 || cfg.OIDC.Issuer != "https://auth.example" ||
+		cfg.SecureCookies || cfg.PublicURL != "https://ilots.example" || cfg.OIDC.Issuer != "https://auth.example" ||
 		cfg.OIDC.ClientID != "ilots" || cfg.Python != "third_party/.venv/bin/python" {
 		t.Errorf("cfg = %+v", cfg)
 	}
@@ -109,5 +89,77 @@ func TestConfigFileErrors(t *testing.T) {
 	writeConfig(t, "addr: [unclosed\n")
 	if _, err := Load(); err == nil {
 		t.Error("malformed YAML loaded")
+	}
+}
+
+func TestEntrypoints(t *testing.T) {
+	writeConfig(t, `
+entrypoints:
+  - type: domain
+    host: "{room}.ap.example.org"
+    listen: 127.0.0.1:9000
+    public_port: 443
+  - type: port_pool
+    name: vps
+    public_host: vps.example.org
+    ports: {from: 40000, to: 40003}
+    public_ports: [50000, 50001, 50002, 50003]
+  - type: port_pool
+    name: spare
+    public_host: vps.example.org
+    ports: [41000, 41005]
+    lease: permanent
+  - type: ip_pool
+    name: v6
+    ips: "2001:db8::100-2001:db8::103"
+  - type: ip_pool
+    name: v4
+    ips: [192.0.2.8/30, 198.51.100.1]
+`)
+	eps := load(t).Entrypoints
+	if len(eps) != 5 {
+		t.Fatalf("entrypoints = %+v", eps)
+	}
+	if d := eps[0]; d.Name != "domain" || d.PublicPort != 443 || d.Pool() {
+		t.Errorf("domain = %+v", d)
+	}
+	if p := eps[1]; len(p.Ports) != 4 || p.Ports[3] != 40003 || p.ListenIP != "0.0.0.0" || p.Lease != LeaseWake ||
+		p.PublicPorts[0] != 50000 {
+		t.Errorf("vps = %+v", p)
+	}
+	if p := eps[2]; len(p.Ports) != 2 || p.Lease != LeasePermanent {
+		t.Errorf("spare = %+v", p)
+	}
+	if p := eps[3]; len(p.IPs) != 4 || p.Port != DefaultGamePort || p.Slots()[3] != "2001:db8::103" {
+		t.Errorf("v6 = %+v", p)
+	}
+	if p := eps[4]; len(p.IPs) != 5 || p.IPs[4].String() != "198.51.100.1" {
+		t.Errorf("v4 = %v", p.IPs)
+	}
+}
+
+func TestDefaultEntrypoint(t *testing.T) {
+	writeConfig(t, "addr: :8080\n")
+	eps := load(t).Entrypoints
+	if len(eps) != 1 || eps[0].Type != PortPool || eps[0].Lease != LeasePermanent || eps[0].Ports[0] != 38281 {
+		t.Errorf("default = %+v", eps)
+	}
+}
+
+func TestBadEntrypoints(t *testing.T) {
+	for name, yaml := range map[string]string{
+		"no {room}":         "- {type: domain, host: ap.example.org, listen: ':9000'}",
+		"no listen":         "- {type: domain, host: '{room}.ap.example.org'}",
+		"unknown type":      "- {type: tunnel}",
+		"duplicate name":    "- {type: ip_pool, ips: 10.0.0.1}\n  - {type: ip_pool, ips: 10.0.0.2}",
+		"public_ports":      "- {type: port_pool, public_host: x, ports: [1, 2], public_ports: [3]}",
+		"huge v6 prefix":    "- {type: ip_pool, ips: '2001:db8::/64'}",
+		"bad lease":         "- {type: ip_pool, ips: 10.0.0.1, lease: forever}",
+		"port out of range": "- {type: port_pool, public_host: x, ports: [70000]}",
+	} {
+		writeConfig(t, "entrypoints:\n  "+yaml+"\n")
+		if _, err := Load(); err == nil {
+			t.Errorf("%s: loaded", name)
+		}
 	}
 }

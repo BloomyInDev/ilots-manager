@@ -21,7 +21,6 @@ import (
 // Room is what a MultiServer process needs; paths are absolute or relative to the working directory.
 type Room struct {
 	ID             string
-	Port           int
 	Password       string
 	ServerPassword string
 	Seed           string
@@ -37,10 +36,11 @@ func (r Room) SaveFile() string {
 type Runner struct {
 	Python       string
 	Archipelago  string
-	BindHost     string
 	IdleShutdown time.Duration
 	// ReadyTimeout bounds how long Ensure waits for the port to accept connections.
 	ReadyTimeout time.Duration
+	// OnExit runs after a room's process is gone, whatever stopped it.
+	OnExit func(id string)
 
 	mu    sync.Mutex
 	procs map[string]*proc
@@ -48,9 +48,12 @@ type Runner struct {
 
 type proc struct {
 	cmd   *exec.Cmd
+	port  int
 	stdin io.WriteCloser
 	done  chan struct{}
-	err   error
+	// gone closes once reap has forgotten the process and run OnExit.
+	gone chan struct{}
+	err  error
 }
 
 var ErrExited = errors.New("server exited before accepting connections")
@@ -62,13 +65,25 @@ func (r *Runner) Running(id string) bool {
 	return ok
 }
 
-// Ensure starts the room if it is asleep, then waits until its port accepts connections.
-func (r *Runner) Ensure(ctx context.Context, room Room) error {
+// Ensure starts the room if it is asleep, then waits until it accepts connections on the
+// returned 127.0.0.1 port. Rooms are only reached through the proxy, never directly.
+func (r *Runner) Ensure(ctx context.Context, room Room) (int, error) {
 	p, err := r.startLocked(room)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return r.waitReady(ctx, p, room.Port)
+	return p.port, r.waitReady(ctx, p)
+}
+
+// Port is the running room's private port.
+func (r *Runner) Port(id string) (int, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.procs[id]
+	if !ok {
+		return 0, false
+	}
+	return p.port, true
 }
 
 func (r *Runner) startLocked(room Room) (*proc, error) {
@@ -102,6 +117,10 @@ func (r *Runner) start(room Room) (*proc, error) {
 		*path = abs
 	}
 
+	port, err := freePort()
+	if err != nil {
+		return nil, err
+	}
 	logFile, err := os.OpenFile(room.LogFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open room log: %w", err)
@@ -109,8 +128,8 @@ func (r *Runner) start(room Room) (*proc, error) {
 
 	// -u: console command results are print()ed, and a piped stdout would hold them in a buffer.
 	args := []string{"-u", "-W", "ignore", "MultiServer.py", room.Seed,
-		"--host", r.BindHost,
-		"--port", strconv.Itoa(room.Port),
+		"--host", "127.0.0.1",
+		"--port", strconv.Itoa(port),
 		"--server_password", room.ServerPassword,
 		"--auto_shutdown", strconv.Itoa(int(r.IdleShutdown.Seconds())),
 	}
@@ -133,9 +152,9 @@ func (r *Runner) start(room Room) (*proc, error) {
 		_ = logFile.Close()
 		return nil, fmt.Errorf("start MultiServer: %w", err)
 	}
-	slog.Info("room started", "room", room.ID, "port", room.Port, "pid", cmd.Process.Pid)
+	slog.Info("room started", "room", room.ID, "port", port, "pid", cmd.Process.Pid)
 
-	p := &proc{cmd: cmd, stdin: stdin, done: make(chan struct{})}
+	p := &proc{cmd: cmd, port: port, stdin: stdin, done: make(chan struct{}), gone: make(chan struct{})}
 	go func() {
 		p.err = cmd.Wait()
 		_ = logFile.Close()
@@ -152,9 +171,25 @@ func (r *Runner) reap(id string, p *proc) {
 	}
 	r.mu.Unlock()
 	slog.Info("room stopped", "room", id, "exit", p.err)
+	if r.OnExit != nil {
+		r.OnExit(id)
+	}
+	close(p.gone)
 }
 
-func (r *Runner) waitReady(ctx context.Context, p *proc, port int) error {
+// freePort can race with another process taking the port before MultiServer binds it; the room
+// then exits and the next connection retries.
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, fmt.Errorf("pick a room port: %w", err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+func (r *Runner) waitReady(ctx context.Context, p *proc) error {
+	port := p.port
 	ctx, cancel := context.WithTimeout(ctx, r.ReadyTimeout)
 	defer cancel()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
@@ -197,11 +232,11 @@ func (r *Runner) Stop(id string, grace time.Duration) {
 	}
 	_ = p.cmd.Process.Signal(syscall.SIGTERM)
 	select {
-	case <-p.done:
+	case <-p.gone:
 	case <-time.After(grace):
 		slog.Warn("room did not stop in time, killing it", "room", id)
 		_ = p.cmd.Process.Kill()
-		<-p.done
+		<-p.gone
 	}
 }
 

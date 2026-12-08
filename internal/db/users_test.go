@@ -10,7 +10,7 @@ import (
 
 func TestFirstUserTakesOrphanRooms(t *testing.T) {
 	database := openTest(t)
-	if err := database.CreateRoom(testRoom("old", 38281), nil); err != nil {
+	if err := database.CreateRoom(testRoom("old"), nil); err != nil {
 		t.Fatal(err)
 	}
 	alice, err := database.CreateUser(models.User{Username: "alice", Admin: true, CreatedAt: time.Now()})

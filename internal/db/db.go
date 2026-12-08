@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"sort"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	sqlite "modernc.org/sqlite"
@@ -99,7 +100,21 @@ func (db *DB) migrate() error {
 	return nil
 }
 
+// fkOffMarker opens a migration that rebuilds a table: foreign keys must be off around it, or
+// dropping the old table would cascade into its children. They are checked before commit.
+const fkOffMarker = "-- ilots: foreign_keys=off"
+
 func (db *DB) applyMigration(name, body string) (err error) {
+	if strings.HasPrefix(body, fkOffMarker) {
+		if _, err := db.write.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+			return err
+		}
+		defer func() {
+			if _, e := db.write.Exec(`PRAGMA foreign_keys = ON`); e != nil && err == nil {
+				err = e
+			}
+		}()
+	}
 	tx, err := db.write.Beginx()
 	if err != nil {
 		return fmt.Errorf("begin migration %s: %w", name, err)
@@ -111,6 +126,13 @@ func (db *DB) applyMigration(name, body string) (err error) {
 	}()
 	if _, err = tx.Exec(body); err != nil {
 		return fmt.Errorf("apply migration %s: %w", name, err)
+	}
+	var broken int
+	if err = tx.Get(&broken, `SELECT COUNT(*) FROM pragma_foreign_key_check`); err != nil {
+		return fmt.Errorf("check migration %s: %w", name, err)
+	}
+	if broken > 0 {
+		return fmt.Errorf("migration %s leaves %d broken foreign keys", name, broken)
 	}
 	if _, err = tx.Exec(`INSERT INTO schema_migrations (name) VALUES (?)`, name); err != nil {
 		return fmt.Errorf("record migration %s: %w", name, err)

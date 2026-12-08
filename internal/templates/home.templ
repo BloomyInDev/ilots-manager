@@ -1,10 +1,6 @@
 package templates
 
-import (
-	"strconv"
-
-	"github.com/bloomyindev/ilots-manager/internal/models"
-)
+import "github.com/bloomyindev/ilots-manager/internal/models"
 
 type RoomRow struct {
 	Room    models.Room
@@ -35,7 +31,6 @@ templ RoomList(rooms []RoomRow, showOwner bool) {
 							if showOwner {
 								<th>Owner</th>
 							}
-							<th>Port</th>
 							<th>Status</th>
 							<th>Created</th>
 						</tr>
@@ -47,7 +42,6 @@ templ RoomList(rooms []RoomRow, showOwner bool) {
 								if showOwner {
 									<td>{ row.Owner }</td>
 								}
-								<td>{ strconv.Itoa(row.Room.Port) }</td>
 								<td>
 									@statusTag(row.Running)
 								</td>

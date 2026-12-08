@@ -19,15 +19,15 @@ func openTest(t *testing.T) *DB {
 	return database
 }
 
-func testRoom(id string, port int) models.Room {
-	return models.Room{ID: id, Name: "Room " + id, ServerPassword: "admin", Port: port,
+func testRoom(id string) models.Room {
+	return models.Room{ID: id, Name: "Room " + id, ServerPassword: "admin",
 		SeedName: "123", APVersion: "0.6.8", CreatedAt: time.Unix(1_700_000_000, 0)}
 }
 
 func TestCreateRoomRoundTrip(t *testing.T) {
 	database := openTest(t)
 	slots := []models.Slot{{Slot: 1, Name: "Alice", Game: "ChecksFinder", Type: "player"}}
-	if err := database.CreateRoom(testRoom("abc", 38281), slots); err != nil {
+	if err := database.CreateRoom(testRoom("abc"), slots); err != nil {
 		t.Fatal(err)
 	}
 
@@ -35,7 +35,7 @@ func TestCreateRoomRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Port != 38281 || !got.CreatedAt.Equal(time.Unix(1_700_000_000, 0)) {
+	if got.Name != "Room abc" || !got.CreatedAt.Equal(time.Unix(1_700_000_000, 0)) {
 		t.Errorf("room = %+v", got)
 	}
 	gotSlots, err := database.Slots("abc")
@@ -46,21 +46,18 @@ func TestCreateRoomRoundTrip(t *testing.T) {
 
 func TestCreateRoomConflicts(t *testing.T) {
 	database := openTest(t)
-	if err := database.CreateRoom(testRoom("abc", 38281), nil); err != nil {
+	if err := database.CreateRoom(testRoom("abc"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.CreateRoom(testRoom("abc", 38282), nil); !errors.Is(err, ErrIDTaken) {
+	if err := database.CreateRoom(testRoom("abc"), nil); !errors.Is(err, ErrIDTaken) {
 		t.Errorf("same id: err = %v, want ErrIDTaken", err)
-	}
-	if err := database.CreateRoom(testRoom("def", 38281), nil); !errors.Is(err, ErrPortTaken) {
-		t.Errorf("same port: err = %v, want ErrPortTaken", err)
 	}
 }
 
 func TestDeleteRoomCascadesSlots(t *testing.T) {
 	database := openTest(t)
 	slots := []models.Slot{{Slot: 1, Name: "Alice", Game: "ChecksFinder", Type: "player"}}
-	if err := database.CreateRoom(testRoom("abc", 38281), slots); err != nil {
+	if err := database.CreateRoom(testRoom("abc"), slots); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.DeleteRoom("abc"); err != nil {

@@ -7,7 +7,6 @@ type Room struct {
 	Name           string `db:"name"`
 	Password       string `db:"password"`
 	ServerPassword string `db:"server_password"`
-	Port           int    `db:"port"`
 	SeedName       string `db:"seed_name"`
 	APVersion      string `db:"ap_version"`
 	// OwnerID is nil for a room made before accounts existed and not yet claimed.

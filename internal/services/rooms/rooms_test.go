@@ -7,12 +7,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/bloomyindev/ilots-manager/internal/config"
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 )
@@ -33,16 +36,22 @@ func testService(t *testing.T) *Service {
 		t.Fatal(err)
 	}
 	archipelago := "../../../third_party/archipelago"
-	run := &runner.Runner{Python: python, Archipelago: archipelago, BindHost: "127.0.0.1",
-		IdleShutdown: time.Hour, ReadyTimeout: 30 * time.Second}
+	eps := &entrypoints.Service{DB: database, List: []config.Entrypoint{
+		{Type: config.Domain, Name: "domain", Host: "{room}.ap.test", PublicPort: 38281},
+		{Type: config.PortPool, Name: "vps", PublicHost: "vps.test", Ports: []int{41000}, Lease: config.LeaseWake},
+	}}
+	run := &runner.Runner{Python: python, Archipelago: archipelago, IdleShutdown: time.Hour,
+		ReadyTimeout: 30 * time.Second, OnExit: func(id string) { _ = eps.Release(id) }}
+	t.Cleanup(func() { run.StopAll(10 * time.Second) })
 	obs := &observer.Observer{Alive: run.Running, Retry: time.Second}
 	t.Cleanup(obs.Close)
 	return &Service{
-		DB:       database,
-		Exporter: apexport.Exporter{Python: python, Archipelago: archipelago},
-		Runner:   run,
-		Observer: obs,
-		Dir:      filepath.Join(dir, "rooms"), PortMin: 41000, PortMax: 41001,
+		DB:          database,
+		Exporter:    apexport.Exporter{Python: python, Archipelago: archipelago},
+		Runner:      run,
+		Observer:    obs,
+		Entrypoints: eps,
+		Dir:         filepath.Join(dir, "rooms"),
 	}
 }
 
@@ -64,7 +73,7 @@ func TestCreateFilesAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if room.Port != 41000 || room.APVersion != "0.6.8" || len(room.ID) != 8 {
+	if room.APVersion != "0.6.8" || len(room.ID) != 8 {
 		t.Errorf("room = %+v", room)
 	}
 	if _, slots, err := s.Room(room.ID); err != nil || len(slots) != 2 {
@@ -88,19 +97,54 @@ func TestCreateFilesAndDelete(t *testing.T) {
 	}
 	rc.Close()
 
-	second, err := s.Create(context.Background(), ownerID, "Second", "", ".zip", seed(t))
-	if err != nil || second.Port != 41001 {
-		t.Fatalf("second room: port %d, err %v", second.Port, err)
-	}
-	if _, err := s.Create(context.Background(), ownerID, "Third", "", ".zip", seed(t)); !errors.Is(err, ErrNoFreePort) {
-		t.Errorf("full range: err = %v, want ErrNoFreePort", err)
-	}
-
 	if err := s.Delete(room.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(s.roomDir(room.ID)); !os.IsNotExist(err) {
 		t.Errorf("room folder left behind: %v", err)
+	}
+}
+
+func TestWakeLeasesAnAddress(t *testing.T) {
+	s := testService(t)
+	ctx := context.Background()
+	first, err := s.Create(ctx, ownerID, "First", "pw", ".zip", seed(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.Create(ctx, ownerID, "Second", "pw", ".zip", seed(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := func(id string) string {
+		t.Helper()
+		addrs, err := s.Addresses(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(addrs, " ")
+	}
+
+	if _, err := s.Wake(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Wake(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := addresses(first.ID), first.ID+".ap.test:38281 vps.test:41000"; got != want {
+		t.Errorf("first: %q, want %q", got, want)
+	}
+	if got, want := addresses(second.ID), second.ID+".ap.test:38281"; got != want {
+		t.Errorf("second, pool full: %q, want %q", got, want)
+	}
+
+	// The room going to sleep hands its port back to the pool.
+	s.Runner.Stop(first.ID, 10*time.Second)
+	if _, err := s.Wake(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if got := addresses(second.ID); !strings.HasSuffix(got, "vps.test:41000") {
+		t.Errorf("second after first slept: %q", got)
 	}
 }
 

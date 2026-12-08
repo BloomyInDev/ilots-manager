@@ -3,6 +3,7 @@
 # lists them all with where each value came from.
 
 addr: ":8080"                 # ILOTS_ADDR, the web UI
+public_url: http://localhost:8080   # ILOTS_PUBLIC_URL, this site's address: OIDC redirects, game address links
 data: data                    # ILOTS_DATA, database and rooms
 auth: local                   # ILOTS_AUTH, local or oidc
 
@@ -11,15 +12,30 @@ oidc:                         # used when auth is oidc
   client_id: ""               # ILOTS_OIDC_CLIENT_ID
   client_secret: ""           # ILOTS_OIDC_CLIENT_SECRET; better passed in the environment
   label: Single sign-on       # ILOTS_OIDC_LABEL
-  public_url: http://localhost:8080   # ILOTS_PUBLIC_URL, this site's address
   admin_group: ""             # ILOTS_OIDC_ADMIN_GROUP
 
-public_host: localhost        # ILOTS_PUBLIC_HOST, what players type
-bind_host: 0.0.0.0            # ILOTS_BIND_HOST, where MultiServer listens
-ports: 38281-38380            # ILOTS_PORTS
 idle_shutdown: 2h             # ILOTS_IDLE_SHUTDOWN, a room nobody plays in sleeps after this
 secure_cookies: true          # ILOTS_SECURE_COOKIES, off only for plain HTTP on a LAN address
 
 archipelago: third_party/archipelago        # ILOTS_ARCHIPELAGO
 python: third_party/.venv/bin/python        # ILOTS_PYTHON
 modules: modules              # ILOTS_MODULES, *.wasm loaded at startup
+
+# Where players connect; see docs/architecture/overview.md. No ILOTS_* variable: YAML only.
+# Without this key: one permanent port_pool "default" on 38281-38380, shown as localhost.
+# entrypoints:
+#   - type: domain                      # one listener; the Host header picks the room
+#     host: "{room}.ap.example.org"
+#     listen: 127.0.0.1:38280           # Traefik sends *.ap.example.org here
+#     public_port: 38281                # what players type after the hostname
+#   - type: port_pool
+#     name: vps
+#     public_host: vps.example.org
+#     listen_ip: 0.0.0.0
+#     ports: 38281-38288                # also [38281, 38290] or {from: 38281, to: 38288}
+#     public_ports: 40001-40008         # only when the forwarder exposes other numbers
+#     lease: wake                       # or permanent
+#   - type: ip_pool
+#     name: v6
+#     ips: 2001:db8::100/124            # also a list or "first-last"
+#     port: 38281

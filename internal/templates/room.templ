@@ -17,7 +17,7 @@ type RoomView struct {
 	Room    models.Room
 	Slots   []models.Slot
 	Files   []rooms.File
-	Address string
+	Addresses []string
 	Running bool
 	// WakeError is why the server could not be started, shown instead of the connect box.
 	WakeError string
@@ -31,9 +31,10 @@ type RoomView struct {
 type ManageView struct {
 	Room    models.Room
 	Running bool
-	Spoiler string
-	Log     string
-	Modules []ModuleRow
+	Spoiler   string
+	Log       string
+	Addresses []string
+	Modules   []ModuleRow
 }
 
 type ModuleRow struct {
@@ -173,9 +174,15 @@ templ RoomPage(v RoomView) {
 					if v.WakeError != "" {
 						<p class="alert" role="alert">The server could not start: { v.WakeError }</p>
 					} else {
-						<p class="hint">Connect to</p>
-						{{ host, port := splitAddress(v.Address) }}
-						<p class="address">{ host }<wbr/>{ port }</p>
+						if len(v.Addresses) == 0 {
+							<p class="alert" role="alert">Every game address is taken by another room: try again once one sleeps.</p>
+						} else {
+							<p class="hint">Connect to</p>
+							for _, addr := range v.Addresses {
+								{{ host, port := splitAddress(addr) }}
+								<p class="address">{ host }<wbr/>{ port }</p>
+							}
+						}
 						if v.Room.Password != "" {
 							<p class="hint">Your client asks for the room password: the same one as this page.</p>
 						}
@@ -253,8 +260,16 @@ templ RoomManage(v ManageView) {
 				<dd>
 					@statusTag(v.Running)
 				</dd>
-				<dt>Port</dt>
-				<dd>{ strconv.Itoa(v.Room.Port) }</dd>
+				<dt>Addresses</dt>
+				<dd>
+					if len(v.Addresses) == 0 {
+						<span class="muted">None right now</span>
+					}
+					for _, addr := range v.Addresses {
+						<code>{ addr }</code>
+						<br/>
+					}
+				</dd>
 				<dt>Archipelago</dt>
 				<dd>{ v.Room.APVersion }</dd>
 				<dt>Seed</dt>

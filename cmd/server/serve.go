@@ -19,9 +19,11 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
+	"github.com/bloomyindev/ilots-manager/internal/services/proxy"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
@@ -52,12 +54,21 @@ func serve(cfg config.Config) error {
 			slog.Warn("no account yet: create one with `ilots-manager user add --admin <name>`")
 		}
 	case "oidc":
-		if oidcLogin, err = auth.NewOIDC(context.Background(), cfg.OIDC, database, cfg.SecureCookies); err != nil {
+		if oidcLogin, err = auth.NewOIDC(context.Background(), cfg.OIDC, cfg.PublicURL, database, cfg.SecureCookies); err != nil {
 			return err
 		}
 	}
-	run := &runner.Runner{Python: cfg.Python, Archipelago: cfg.Archipelago, BindHost: cfg.BindHost,
-		IdleShutdown: cfg.IdleShutdown, ReadyTimeout: 30 * time.Second}
+	eps := &entrypoints.Service{DB: database, List: cfg.Entrypoints}
+	if err := eps.Prune(); err != nil {
+		return err
+	}
+	run := &runner.Runner{Python: cfg.Python, Archipelago: cfg.Archipelago,
+		IdleShutdown: cfg.IdleShutdown, ReadyTimeout: 30 * time.Second,
+		OnExit: func(id string) {
+			if err := eps.Release(id); err != nil {
+				slog.Error("release room addresses", "room", id, "err", err)
+			}
+		}}
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
 	mods := &modules.Host{DB: database, Say: run.Command}
@@ -87,8 +98,14 @@ func serve(cfg config.Config) error {
 		return fmt.Errorf("mount static assets: %w", err)
 	}
 	exporter := apexport.Exporter{Python: cfg.Python, Archipelago: cfg.Archipelago}
-	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Dir: cfg.RoomsDir(),
-		Exporter: exporter, PortMin: cfg.PortMin, PortMax: cfg.PortMax}
+	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Entrypoints: eps, Dir: cfg.RoomsDir(),
+		Exporter: exporter}
+	gameProxy := &proxy.Proxy{Rooms: roomSvc, Entrypoints: eps, PublicURL: cfg.PublicURL, WakeTimeout: 30 * time.Second}
+	if err := gameProxy.Start(); err != nil {
+		return err
+	}
+	// Deferred after StopAll so it runs first: no player reaches a room while rooms stop.
+	defer gameProxy.Close(context.Background())
 	// A tracker visit makes a running room save at most every 10 s, so it lags by that much.
 	trackerSvc := &tracker.Service{Rooms: roomSvc, Exporter: exporter, SaveEvery: 10 * time.Second, SaveWait: 2 * time.Second}
 	h := &handlers.Handlers{

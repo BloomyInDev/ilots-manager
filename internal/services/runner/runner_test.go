@@ -17,18 +17,8 @@ func testRunner(t *testing.T) *Runner {
 	if _, err := os.Stat(python); err != nil {
 		t.Skip("no Archipelago venv; run make archipelago")
 	}
-	return &Runner{Python: python, Archipelago: "../../../third_party/archipelago", BindHost: "127.0.0.1",
+	return &Runner{Python: python, Archipelago: "../../../third_party/archipelago",
 		IdleShutdown: time.Hour, ReadyTimeout: 30 * time.Second}
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
 }
 
 func copySeed(t *testing.T, dir string) string {
@@ -47,28 +37,39 @@ func copySeed(t *testing.T, dir string) string {
 func TestEnsureStartsAndStopSaves(t *testing.T) {
 	r := testRunner(t)
 	dir := t.TempDir()
-	room := Room{ID: "test", Port: freePort(t), Password: "pw", ServerPassword: "admin",
+	room := Room{ID: "test", Password: "pw", ServerPassword: "admin",
 		Seed: copySeed(t, dir), LogFile: filepath.Join(dir, "server.log")}
+	exited := make(chan string, 1)
+	r.OnExit = func(id string) { exited <- id }
 
-	if err := r.Ensure(context.Background(), room); err != nil {
+	port, err := r.Ensure(context.Background(), room)
+	if err != nil {
 		log, _ := os.ReadFile(room.LogFile)
 		t.Fatalf("ensure: %v\n%s", err, log)
 	}
 	if !r.Running("test") {
 		t.Fatal("room not reported running")
 	}
-	if err := r.Ensure(context.Background(), room); err != nil {
+	if again, err := r.Ensure(context.Background(), room); err != nil || again != port {
 		t.Fatalf("second ensure on a running room: %v", err)
 	}
 
 	r.Stop("test", 10*time.Second)
+	select {
+	case id := <-exited:
+		if id != "test" {
+			t.Errorf("OnExit got %q", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("OnExit not called")
+	}
 	if r.Running("test") {
 		t.Error("room still reported running after Stop")
 	}
 	if _, err := os.Stat(room.SaveFile()); err != nil {
 		t.Errorf("no save file after a clean stop: %v", err)
 	}
-	if conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(room.Port)); err == nil {
+	if conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
 		conn.Close()
 		t.Error("port still open after Stop")
 	}
@@ -77,9 +78,9 @@ func TestEnsureStartsAndStopSaves(t *testing.T) {
 func TestEnsureReportsAnEarlyExit(t *testing.T) {
 	r := testRunner(t)
 	dir := t.TempDir()
-	room := Room{ID: "bad", Port: freePort(t), ServerPassword: "admin",
+	room := Room{ID: "bad", ServerPassword: "admin",
 		Seed: filepath.Join(dir, "missing.zip"), LogFile: filepath.Join(dir, "server.log")}
-	if err := r.Ensure(context.Background(), room); err == nil {
+	if _, err := r.Ensure(context.Background(), room); err == nil {
 		t.Fatal("want an error for a missing seed")
 	}
 }
@@ -87,9 +88,9 @@ func TestEnsureReportsAnEarlyExit(t *testing.T) {
 func TestCommandSaves(t *testing.T) {
 	r := testRunner(t)
 	dir := t.TempDir()
-	room := Room{ID: "cmd", Port: freePort(t), ServerPassword: "admin",
+	room := Room{ID: "cmd", ServerPassword: "admin",
 		Seed: copySeed(t, dir), LogFile: filepath.Join(dir, "server.log")}
-	if err := r.Ensure(context.Background(), room); err != nil {
+	if _, err := r.Ensure(context.Background(), room); err != nil {
 		t.Fatal(err)
 	}
 	defer r.Stop(room.ID, 10*time.Second)

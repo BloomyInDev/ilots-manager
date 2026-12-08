@@ -42,7 +42,7 @@ func setup(t *testing.T) (*Host, *db.DB, models.Room, *[]said) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	room := models.Room{ID: "abc", Name: "Room", ServerPassword: "x", Port: 38281, SeedName: "1", APVersion: "0.6.8",
+	room := models.Room{ID: "abc", Name: "Room", ServerPassword: "x", SeedName: "1", APVersion: "0.6.8",
 		CreatedAt: time.Now()}
 	if err := database.CreateRoom(room, nil); err != nil {
 		t.Fatal(err)

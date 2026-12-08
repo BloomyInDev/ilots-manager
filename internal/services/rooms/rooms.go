@@ -13,14 +13,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 )
@@ -29,21 +28,16 @@ const multidataFile = "multidata.json"
 
 var (
 	ErrNotAMultiworld = errors.New("not a generated Archipelago multiworld")
-	ErrNoFreePort     = errors.New("every port in the range is taken")
 	ErrNoSuchFile     = errors.New("no such file in this room")
 )
 
 type Service struct {
-	DB       *db.DB
-	Exporter apexport.Exporter
-	Runner   *runner.Runner
-	Observer *observer.Observer
-	Dir      string
-	PortMin  int
-	PortMax  int
-
-	// createMu spans picking a port and inserting the room, so two uploads never pick the same one.
-	createMu sync.Mutex
+	DB          *db.DB
+	Exporter    apexport.Exporter
+	Runner      *runner.Runner
+	Observer    *observer.Observer
+	Entrypoints *entrypoints.Service
+	Dir         string
 }
 
 // File is a download players need, such as a patch, read from inside the uploaded zip.
@@ -96,31 +90,12 @@ func (s *Service) create(ctx context.Context, id string, ownerID int64, name, pa
 		slots[i] = models.Slot{Slot: sl.Slot, Name: sl.Name, Game: sl.Game, Type: sl.Type}
 	}
 
-	s.createMu.Lock()
-	defer s.createMu.Unlock()
-	port, err := s.freePort()
-	if err != nil {
-		return models.Room{}, err
-	}
-	room := models.Room{ID: id, Name: name, Password: password, ServerPassword: serverPassword, Port: port,
+	room := models.Room{ID: id, Name: name, Password: password, ServerPassword: serverPassword,
 		SeedName: md.SeedName, APVersion: md.VersionString(), OwnerID: &ownerID, CreatedAt: time.Now()}
 	if err := s.DB.CreateRoom(room, slots); err != nil {
 		return models.Room{}, err
 	}
 	return room, nil
-}
-
-func (s *Service) freePort() (int, error) {
-	used, err := s.DB.UsedPorts()
-	if err != nil {
-		return 0, err
-	}
-	for port := s.PortMin; port <= s.PortMax; port++ {
-		if !slices.Contains(used, port) {
-			return port, nil
-		}
-	}
-	return 0, ErrNoFreePort
 }
 
 func (s *Service) Room(id string) (models.Room, []models.Slot, error) {
@@ -138,23 +113,30 @@ func (s *Service) OwnedBy(userID int64) ([]models.Room, error) { return s.DB.Roo
 
 func (s *Service) Running(id string) bool { return s.Runner.Running(id) }
 
-func (s *Service) Wake(ctx context.Context, room models.Room) error {
+// Wake starts the room if needed and returns its private port, the one the proxy relays to.
+func (s *Service) Wake(ctx context.Context, room models.Room) (int, error) {
 	seed, err := s.seedPath(room.ID)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	err = s.Runner.Ensure(ctx, runner.Room{ID: room.ID, Port: room.Port, Password: room.Password,
+	port, err := s.Runner.Ensure(ctx, runner.Room{ID: room.ID, Password: room.Password,
 		ServerPassword: room.ServerPassword, Seed: seed, LogFile: filepath.Join(s.roomDir(room.ID), "server.log")})
 	if err != nil {
-		return err
+		return 0, err
+	}
+	if err := s.Entrypoints.Acquire(room.ID); err != nil {
+		return 0, err
 	}
 	slots, err := s.DB.Slots(room.ID)
 	if err != nil || len(slots) == 0 {
-		return err
+		return port, err
 	}
-	s.Observer.Watch(observer.Room{ID: room.ID, Port: room.Port, Password: room.Password, SlotName: slots[0].Name})
-	return nil
+	s.Observer.Watch(observer.Room{ID: room.ID, Port: port, Password: room.Password, SlotName: slots[0].Name})
+	return port, nil
 }
+
+// Addresses are where players connect; a wake pool only has one for a running room.
+func (s *Service) Addresses(id string) ([]string, error) { return s.Entrypoints.Addresses(id) }
 
 // Multidata is kept next to the seed at upload; rooms from before that get it on first use.
 func (s *Service) Multidata(ctx context.Context, id string) (apexport.Multidata, error) {

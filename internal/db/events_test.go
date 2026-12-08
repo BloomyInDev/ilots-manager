@@ -9,7 +9,7 @@ import (
 
 func TestEventsNewestAfter(t *testing.T) {
 	database := openTest(t)
-	if err := database.CreateRoom(testRoom("abc", 38281), nil); err != nil {
+	if err := database.CreateRoom(testRoom("abc"), nil); err != nil {
 		t.Fatal(err)
 	}
 	var ids []int64

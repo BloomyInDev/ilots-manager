@@ -21,11 +21,9 @@ type Config struct {
 	// Auth is the one login source: "local" (accounts made with the user CLI) or "oidc".
 	Auth string
 	OIDC OIDC
-	// PublicHost is what players type in their client; BindHost is what MultiServer listens on.
-	PublicHost string
-	BindHost   string
-	PortMin    int
-	PortMax    int
+	// PublicURL is the site's own address: OIDC redirects and links from the game entry points.
+	PublicURL   string
+	Entrypoints []Entrypoint
 	// IdleShutdown is MultiServer's --auto_shutdown: a room with nobody connected sleeps after it.
 	IdleShutdown time.Duration
 	Archipelago  string
@@ -44,8 +42,6 @@ type OIDC struct {
 	ClientSecret string
 	// Label names the provider on the login button.
 	Label string
-	// PublicURL is the site's own address, which the provider redirects back to.
-	PublicURL string
 	// AdminGroup, when set, makes membership of that group the only way an OIDC account is admin.
 	AdminGroup string
 }
@@ -70,7 +66,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return l.load(), nil
+	return l.load()
 }
 
 // Describe lists every setting from the reads themselves, so `config print` cannot drift.
@@ -79,7 +75,9 @@ func Describe() ([]Setting, error) {
 	if err != nil {
 		return nil, err
 	}
-	l.load()
+	if _, err := l.load(); err != nil {
+		return nil, err
+	}
 	return l.settings, nil
 }
 
@@ -87,8 +85,9 @@ type loader struct {
 	record   bool
 	settings []Setting
 	// file holds the YAML's scalars by dotted key, such as "oidc.client_id".
-	file map[string]string
-	used map[string]bool
+	file        map[string]string
+	used        map[string]bool
+	entrypoints []rawEntrypoint
 }
 
 func newLoader(record bool) (*loader, error) {
@@ -108,6 +107,14 @@ func newLoader(record bool) (*loader, error) {
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("config file %s: %w", path, err)
 	}
+	var typed struct {
+		Entrypoints []rawEntrypoint `yaml:"entrypoints"`
+	}
+	if err := yaml.Unmarshal(data, &typed); err != nil {
+		return nil, fmt.Errorf("config file %s: %w", path, err)
+	}
+	l.entrypoints = typed.Entrypoints
+	delete(root, "entrypoints")
 	flatten("", root, l.file)
 	return l, nil
 }
@@ -128,7 +135,7 @@ func flatten(prefix string, m map[string]any, out map[string]string) {
 	}
 }
 
-func (l *loader) load() Config {
+func (l *loader) load() (Config, error) {
 	cfg := Config{
 		Addr:    l.str("addr", "ILOTS_ADDR", ":8080"),
 		DataDir: l.str("data", "ILOTS_DATA", "data"),
@@ -138,20 +145,29 @@ func (l *loader) load() Config {
 			ClientID:     l.str("oidc.client_id", "ILOTS_OIDC_CLIENT_ID", ""),
 			ClientSecret: l.secret("oidc.client_secret", "ILOTS_OIDC_CLIENT_SECRET"),
 			Label:        l.str("oidc.label", "ILOTS_OIDC_LABEL", "Single sign-on"),
-			PublicURL:    strings.TrimSuffix(l.str("oidc.public_url", "ILOTS_PUBLIC_URL", "http://localhost:8080"), "/"),
 			AdminGroup:   l.str("oidc.admin_group", "ILOTS_OIDC_ADMIN_GROUP", ""),
 		},
-		PublicHost: l.str("public_host", "ILOTS_PUBLIC_HOST", "localhost"),
-		BindHost:   l.str("bind_host", "ILOTS_BIND_HOST", "0.0.0.0"),
+		PublicURL: strings.TrimSuffix(l.str("public_url", "ILOTS_PUBLIC_URL", "http://localhost:8080"), "/"),
 	}
-	cfg.PortMin, cfg.PortMax = l.portRange("ports", "ILOTS_PORTS", 38281, 38380)
 	cfg.IdleShutdown = l.duration("idle_shutdown", "ILOTS_IDLE_SHUTDOWN", 2*time.Hour)
 	cfg.SecureCookies = l.boolean("secure_cookies", "ILOTS_SECURE_COOKIES", true)
 	cfg.Archipelago = l.str("archipelago", "ILOTS_ARCHIPELAGO", "third_party/archipelago")
 	cfg.Python = l.str("python", "ILOTS_PYTHON", "third_party/.venv/bin/python")
 	cfg.Modules = l.str("modules", "ILOTS_MODULES", "modules")
 	l.warnUnknown()
-	return cfg
+	eps, err := parseEntrypoints(l.entrypoints)
+	if err != nil {
+		return Config{}, fmt.Errorf("config file: %w", err)
+	}
+	cfg.Entrypoints = eps
+	src := "file"
+	if len(l.entrypoints) == 0 {
+		src = "default"
+	}
+	for i, e := range eps {
+		l.note(fmt.Sprintf("entrypoints[%d]", i), "", e.describe(), src)
+	}
+	return cfg, nil
 }
 
 // raw resolves one setting: the environment wins over the file, which wins over the default.
@@ -213,20 +229,6 @@ func (l *loader) boolean(key, env string, fallback bool) bool {
 	}
 	l.note(key, env, strconv.FormatBool(v), src)
 	return v
-}
-
-func (l *loader) portRange(key, env string, fallbackMin, fallbackMax int) (int, int) {
-	fallback := fmt.Sprintf("%d-%d", fallbackMin, fallbackMax)
-	raw, src := l.raw(key, env, fallback)
-	lo, hi, ok := strings.Cut(raw, "-")
-	minPort, errMin := strconv.Atoi(strings.TrimSpace(lo))
-	maxPort, errMax := strconv.Atoi(strings.TrimSpace(hi))
-	if !ok || errMin != nil || errMax != nil || minPort < 1 || maxPort > 65535 || minPort > maxPort {
-		l.warn(key, raw, fallback)
-		minPort, maxPort, src = fallbackMin, fallbackMax, "default"
-	}
-	l.note(key, env, fmt.Sprintf("%d-%d", minPort, maxPort), src)
-	return minPort, maxPort
 }
 
 func (l *loader) note(key, env, v, src string) {

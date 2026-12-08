@@ -10,9 +10,8 @@ import (
 )
 
 var (
-	ErrNotFound  = errors.New("not found")
-	ErrIDTaken   = errors.New("room id already taken")
-	ErrPortTaken = errors.New("port already taken")
+	ErrNotFound = errors.New("not found")
+	ErrIDTaken  = errors.New("room id already taken")
 )
 
 type roomRow struct {
@@ -37,15 +36,12 @@ func (db *DB) CreateRoom(room models.Room, slots []models.Slot) (err error) {
 		}
 	}()
 
-	_, err = tx.Exec(`INSERT INTO rooms (id, name, password, server_password, port, seed_name, ap_version, owner_id,
-		created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		room.ID, room.Name, room.Password, room.ServerPassword, room.Port, room.SeedName, room.APVersion, room.OwnerID,
+	_, err = tx.Exec(`INSERT INTO rooms (id, name, password, server_password, seed_name, ap_version, owner_id,
+		created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		room.ID, room.Name, room.Password, room.ServerPassword, room.SeedName, room.APVersion, room.OwnerID,
 		room.CreatedAt.Unix())
-	switch sqliteCode(err) {
-	case sqliteConstraintPrimaryKey:
+	if sqliteCode(err) == sqliteConstraintPrimaryKey {
 		return ErrIDTaken
-	case sqliteConstraintUnique:
-		return ErrPortTaken
 	}
 	if err != nil {
 		return fmt.Errorf("insert room: %w", err)
@@ -96,12 +92,6 @@ func (db *DB) Slots(roomID string) ([]models.Slot, error) {
 	var slots []models.Slot
 	err := db.read.Select(&slots, `SELECT slot, name, game, type FROM slots WHERE room_id = ? ORDER BY slot`, roomID)
 	return slots, err
-}
-
-func (db *DB) UsedPorts() ([]int, error) {
-	var ports []int
-	err := db.read.Select(&ports, `SELECT port FROM rooms`)
-	return ports, err
 }
 
 func (db *DB) DeleteRoom(id string) error {
