@@ -75,9 +75,12 @@ Connects to its room like a tracker client:
 - Limit: events that happen while the observer is down are lost. The save file restores
   the *state* (checks, received items, hints), not the history.
 - Side effect: players see "<slot> is tracking" in chat when it joins.
-- Today (`internal/services/observer`): `Tracker` tag only, state in memory (who is online from
-  `Join`/`Part`, goal from `SetNotify` on `_read_client_status_*`), feeding the room page's dots.
-  The event log and `DeathLink` come with the rest of M3.
+- Presence stays in memory (who is online from `Join`/`Part`, goal from `SetNotify` on
+  `_read_client_status_*`) and feeds the room page's dots.
+- Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,
+  `CommandResult` and `AdminCommandResult`, which only answer us, and our own `Join`. A deathlink
+  `Bounced` is logged as `DeathLink`. `internal/services/feed` turns the ids into names for the
+  room page's activity feed.
 
 ### Modules (WASM)
 

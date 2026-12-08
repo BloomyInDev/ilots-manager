@@ -22,6 +22,9 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/templates"
 )
 
+// feedSize is how many events the room page shows; older ones stay in the DB.
+const feedSize = 200
+
 // maxUpload matches WebHost's limit; a seed with dozens of patch files stays well under it.
 const maxUpload = 64 << 20
 
@@ -33,6 +36,7 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.With(h.Auth.RequireAdmin).Get("/{id}/manage", h.manageRoom)
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Get("/{id}/status.json", h.roomStatus)
+	r.Get("/{id}/events", h.roomEvents)
 	r.Get("/{id}/tracker", h.roomTracker)
 	r.Get("/{id}/tracker/{slot}", h.playerTracker)
 	r.Get("/{id}/files/{name}", h.roomFile)
@@ -132,6 +136,9 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view.Files = files
+	if view.Feed, err = h.Feed.Lines(r.Context(), room.ID, 0, feedSize); err != nil {
+		slog.Error("room feed", "room", room.ID, "err", err)
+	}
 	render(w, r, http.StatusOK, templates.RoomPage(view))
 }
 
@@ -142,6 +149,26 @@ func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	render(w, r, http.StatusOK, templates.RoomManage(templates.ManageView{
 		Room: room, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID)}))
+}
+
+// roomEvents gives the feed's polling the lines after ?after=, as list items.
+func (h *Handlers) roomEvents(w http.ResponseWriter, r *http.Request) {
+	room, _, ok := h.loadRoom(w, r)
+	if !ok {
+		return
+	}
+	if !h.Auth.CanEnter(r, room) {
+		http.NotFound(w, r)
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	lines, err := h.Feed.Lines(r.Context(), room.ID, after, feedSize)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	render(w, r, http.StatusOK, templates.FeedLines(lines))
 }
 
 // roomStatus feeds the room page's polling; it never wakes the room.

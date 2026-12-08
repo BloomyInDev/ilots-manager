@@ -19,6 +19,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
@@ -64,10 +65,12 @@ func serve(cfg config.Config) error {
 	exporter := apexport.Exporter{Python: cfg.Python, Archipelago: cfg.Archipelago}
 	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Dir: cfg.RoomsDir(),
 		Exporter: exporter, PortMin: cfg.PortMin, PortMax: cfg.PortMax}
+	// A tracker visit makes a running room save at most every 10 s, so it lags by that much.
+	trackerSvc := &tracker.Service{Rooms: roomSvc, Exporter: exporter, SaveEvery: 10 * time.Second, SaveWait: 2 * time.Second}
 	h := &handlers.Handlers{
-		Rooms: roomSvc,
-		// A tracker visit makes a running room save at most every 10 s, so it lags by that much.
-		Tracker: &tracker.Service{Rooms: roomSvc, Exporter: exporter, SaveEvery: 10 * time.Second, SaveWait: 2 * time.Second},
+		Rooms:   roomSvc,
+		Tracker: trackerSvc,
+		Feed:    &feed.Service{DB: database, Tracker: trackerSvc},
 		Auth:    authSvc,
 		Config:  cfg,
 	}

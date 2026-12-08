@@ -1,0 +1,31 @@
+package templates
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/services/feed"
+)
+
+templ FeedLines(lines []feed.Line) {
+	for _, l := range lines {
+		<li data-id={ strconv.FormatInt(l.ID, 10) } data-type={ l.Type }>
+			<time datetime={ l.Time.Format(time.RFC3339) }>{ l.Time.Format("15:04") }</time>
+			<span class="feed-text">
+				for _, p := range l.Parts {
+					<span class={ p.Class }>{ p.Text }</span>
+				}
+			</span>
+		</li>
+	}
+}
+
+templ activity(roomID string, lines []feed.Line) {
+	<section class="panel activity">
+		<h2>Activity</h2>
+		<ol class="feed" data-src={ "/rooms/" + roomID + "/events" }>
+			@FeedLines(lines)
+		</ol>
+		<p class="muted feed-empty" hidden?={ len(lines) > 0 }>Nothing yet: joins, items, hints and chat show up here.</p>
+	</section>
+}

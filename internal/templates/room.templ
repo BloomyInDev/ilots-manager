@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 )
@@ -21,6 +22,7 @@ type RoomView struct {
 	WakeError string
 	Admin     bool
 	States    map[int]observer.State
+	Feed      []feed.Line
 }
 
 type ManageView struct {
@@ -169,45 +171,49 @@ templ RoomPage(v RoomView) {
 					</div>
 				</section>
 			</aside>
-			<section class="panel players">
-				<h2>Players</h2>
-				<div class="table-wrap">
-					<table>
-						<thead>
-							<tr><th>#</th><th>Player</th><th>Game</th><th>Status</th><th>Download</th><th><span class="sr-only">Tracker</span></th></tr>
-						</thead>
-						<tbody>
-							for _, s := range v.Slots {
-								{{ st := v.States[s.Slot] }}
-								<tr data-slot={ strconv.Itoa(s.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) }>
-									<td>{ strconv.Itoa(s.Slot) }</td>
-									<td>{ s.Name }</td>
-									<td>{ s.Game }</td>
-									<td><span class="pstatus">{ stateLabel(st) }</span></td>
-									<td>
-										for _, f := range perSlot[s.Slot] {
-											<a href={ fileURL(v.Room.ID, f.Name) } title={ f.Name } download>Patch</a>
-										}
-									</td>
-									<td class="actions">
-										<a class="btn btn-quiet btn-sm" href={ trackerURL(v.Room.ID, s.Slot) }>Tracker</a>
-									</td>
-								</tr>
+			<div class="room-main">
+				<section class="panel players">
+					<h2>Players</h2>
+					<div class="table-wrap">
+						<table>
+							<thead>
+								<tr><th>#</th><th>Player</th><th>Game</th><th>Status</th><th>Download</th><th><span class="sr-only">Tracker</span></th></tr>
+							</thead>
+							<tbody>
+								for _, s := range v.Slots {
+									{{ st := v.States[s.Slot] }}
+									<tr data-slot={ strconv.Itoa(s.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) }>
+										<td>{ strconv.Itoa(s.Slot) }</td>
+										<td>{ s.Name }</td>
+										<td>{ s.Game }</td>
+										<td><span class="pstatus">{ stateLabel(st) }</span></td>
+										<td>
+											for _, f := range perSlot[s.Slot] {
+												<a href={ fileURL(v.Room.ID, f.Name) } title={ f.Name } download>Patch</a>
+											}
+										</td>
+										<td class="actions">
+											<a class="btn btn-quiet btn-sm" href={ trackerURL(v.Room.ID, s.Slot) }>Tracker</a>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					if len(other) > 0 {
+						<h2 class="other-downloads">Other downloads</h2>
+						<ul class="downloads">
+							for _, f := range other {
+								<li><a href={ fileURL(v.Room.ID, f.Name) } download>{ f.Name }</a></li>
 							}
-						</tbody>
-					</table>
-				</div>
-				if len(other) > 0 {
-					<h2 class="other-downloads">Other downloads</h2>
-					<ul class="downloads">
-						for _, f := range other {
-							<li><a href={ fileURL(v.Room.ID, f.Name) } download>{ f.Name }</a></li>
-						}
-					</ul>
-				}
-			</section>
+						</ul>
+					}
+				</section>
+				@activity(v.Room.ID, v.Feed)
+			</div>
 		</div>
 		<script src="/static/js/players.js" defer></script>
+		<script src="/static/js/feed.js" defer></script>
 	}
 }
 

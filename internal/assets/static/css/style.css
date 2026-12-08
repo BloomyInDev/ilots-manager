@@ -717,3 +717,72 @@ tfoot td {
 		display: none;
 	}
 }
+
+.room-main {
+	display: flex;
+	flex-direction: column;
+	gap: 1.5rem;
+	min-width: 0;
+}
+
+.activity h2 {
+	margin-bottom: 0.5rem;
+}
+
+.feed {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	max-height: 24rem;
+	overflow-y: auto;
+	font-size: 0.875rem;
+}
+
+.feed li {
+	display: flex;
+	gap: 0.75rem;
+	padding: 0.25rem 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.feed li:last-child {
+	border-bottom: 0;
+}
+
+.feed time {
+	flex: none;
+	color: var(--muted);
+	font-family: var(--mono);
+	font-size: 0.8125rem;
+}
+
+.feed .player {
+	font-weight: 600;
+}
+
+.feed .location,
+.feed .entrance {
+	color: var(--accent);
+}
+
+.feed .item.progression {
+	color: var(--gold);
+	font-weight: 600;
+}
+
+.feed .item.useful {
+	color: var(--ok);
+}
+
+.feed .item.trap {
+	color: var(--danger);
+}
+
+.feed li[data-type="DeathLink"] .feed-text {
+	color: var(--danger);
+}
+
+.feed li[data-type="Chat"] .feed-text,
+.feed li[data-type="ServerChat"] .feed-text {
+	font-style: italic;
+}

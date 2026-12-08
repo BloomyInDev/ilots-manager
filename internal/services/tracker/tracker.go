@@ -70,12 +70,8 @@ func (s *Service) load(ctx context.Context, id string) (*data, apexport.Save, er
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.data == nil {
-		md, err := s.Rooms.Multidata(ctx, id)
-		if err != nil {
-			return nil, apexport.Save{}, err
-		}
-		r.data = newData(md)
+	if err := s.loadData(ctx, r, id); err != nil {
+		return nil, apexport.Save{}, err
 	}
 
 	path := s.Rooms.SavePath(id)
@@ -102,6 +98,45 @@ func (s *Service) load(ctx context.Context, id string) (*data, apexport.Save, er
 	}
 	return r.data, r.save, nil
 }
+
+// loadData needs r.mu held.
+func (s *Service) loadData(ctx context.Context, r *room, id string) error {
+	if r.data != nil {
+		return nil
+	}
+	md, err := s.Rooms.Multidata(ctx, id)
+	if err != nil {
+		return err
+	}
+	r.data = newData(md)
+	return nil
+}
+
+// Names resolves the slot, item and location ids found in a room's packets.
+type Names struct{ d *data }
+
+func (s *Service) Names(ctx context.Context, id string) (Names, error) {
+	r := s.entry(id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := s.loadData(ctx, r, id); err != nil {
+		return Names{}, err
+	}
+	return Names{r.data}, nil
+}
+
+func (n Names) Player(slot int) string {
+	if sl, ok := n.d.slots[slot]; ok {
+		return sl.Name
+	}
+	return fmt.Sprintf("Player %d", slot)
+}
+
+// Item takes the slot that receives the item: its game decides the name.
+func (n Names) Item(slot int, id int64) string { return n.d.itemName(slot, id) }
+
+// Location takes the slot whose world holds the location.
+func (n Names) Location(slot int, id int64) string { return n.d.locationName(slot, id) }
 
 // Forget drops a deleted room's cache.
 func (s *Service) Forget(id string) {
