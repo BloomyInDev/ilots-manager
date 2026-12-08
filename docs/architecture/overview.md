@@ -12,7 +12,7 @@ tracker, and WASM modules on top (deathlink counter first).
 | Game server | Upstream `MultiServer.py`, one process per room, unmodified. |
 | Generation | Not handled. Owners upload an already generated `.zip` or `.archipelago`. |
 | Archipelago files | Read by `tools/ap-export`, a Python CLI printing JSON. Python stays out of the backend. |
-| Users | `ILOTS_AUTH` picks one login source: `local` (accounts made with the `user` CLI) or `oidc` (any OpenID Connect provider, Authelia here), never both. Users own rooms; admins see every room. |
+| Users | `auth.type` picks one login source: `local` (accounts made with the `user` CLI) or `oidc` (any OpenID Connect provider, Authelia here), never both. Users own rooms; admins see every room. |
 | Players | Anonymous. Room link plus one password, the same for the page and the game. |
 | Modules | WASM, trusted: whoever installs a module owns the consequences. No sanitizer, no CSP. |
 | Module HTML | Module routes return raw HTML, rendered inside a wrapper box in the room layout. |
@@ -88,7 +88,7 @@ Connects to its room like a tracker client:
 ### Modules (WASM)
 
 Host: Extism (built on wazero, pure Go, plugin kits for Rust, Go, JS, AssemblyScript...),
-in `internal/services/modules`. Every `*.wasm` in `ILOTS_MODULES` (default `modules/`) is loaded
+in `internal/services/modules`. Every `*.wasm` in `paths.modules` (default `modules/`) is loaded
 at startup; the file name is the module's id. The owner turns modules on per room.
 
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
@@ -118,15 +118,15 @@ ABI v1, JSON in, JSON out:
 
 ### Accounts
 
-- `ILOTS_AUTH=local`: `ilots-manager user add [--admin] <name>` on the host; there is no sign-up
+- `auth.type: local`: `ilots-manager user add [--admin] <name>` on the host; there is no sign-up
   page. `user add` and `user passwd` refuse to run under `oidc`.
-- `ILOTS_AUTH=oidc`: code flow with PKCE, state and nonce. A subject seen for the first time gets a new
+- `auth.type: oidc`: code flow with PKCE, state and nonce. A subject seen for the first time gets a new
   account named after `preferred_username` (then the email's local part), with a
   `-2`, `-3`... suffix when taken. It is never matched to an existing account by name or email,
   or the provider's users could take over accounts left from a switch away from `local`.
 - Claims come from the ID token, completed by the userinfo endpoint: Authelia leaves profile
   and groups out of the ID token by default.
-- Admin under `oidc`: with `ILOTS_OIDC_ADMIN_GROUP` set, membership of that group decides at
+- Admin under `oidc`: with `auth.oidc.admin_group` set, membership of that group decides at
   every login, and `user admin` refuses OIDC accounts. Leaving the group drops admin at the next
   login; a session already open keeps it until it ends. Unset, `user admin <name>` decides.
 ### Entry points

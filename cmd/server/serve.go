@@ -41,20 +41,21 @@ func serve(cfg config.Config) error {
 	}
 	defer func() { _ = database.Close() }()
 
-	authSvc, err := auth.New(database, cfg.SecureCookies)
+	authSvc, err := auth.New(database, cfg.Server.SecureCookies)
 	if err != nil {
 		return err
 	}
 	var local *auth.Local
 	var oidcLogin *auth.OIDC
-	switch cfg.Auth {
+	switch cfg.Auth.Type {
 	case "local":
 		local = &auth.Local{DB: database}
 		if users, err := database.Users(); err == nil && len(users) == 0 {
 			slog.Warn("no account yet: create one with `ilots-manager user add --admin <name>`")
 		}
 	case "oidc":
-		if oidcLogin, err = auth.NewOIDC(context.Background(), cfg.OIDC, cfg.PublicURL, database, cfg.SecureCookies); err != nil {
+		if oidcLogin, err = auth.NewOIDC(context.Background(), cfg.Auth.OIDC, cfg.Server.PublicURL, database,
+			cfg.Server.SecureCookies); err != nil {
 			return err
 		}
 	}
@@ -62,8 +63,8 @@ func serve(cfg config.Config) error {
 	if err := eps.Prune(); err != nil {
 		return err
 	}
-	run := &runner.Runner{Python: cfg.Python, Archipelago: cfg.Archipelago,
-		IdleShutdown: cfg.IdleShutdown, ReadyTimeout: 30 * time.Second,
+	run := &runner.Runner{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago,
+		IdleShutdown: cfg.Rooms.IdleShutdown, ReadyTimeout: 30 * time.Second,
 		OnExit: func(id string) {
 			if err := eps.Release(id); err != nil {
 				slog.Error("release room addresses", "room", id, "err", err)
@@ -72,7 +73,7 @@ func serve(cfg config.Config) error {
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
 	mods := &modules.Host{DB: database, Say: run.Command}
-	if err := mods.Load(context.Background(), cfg.Modules); err != nil {
+	if err := mods.Load(context.Background(), cfg.Paths.Modules); err != nil {
 		return err
 	}
 	defer mods.Close(context.Background())
@@ -97,10 +98,10 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("mount static assets: %w", err)
 	}
-	exporter := apexport.Exporter{Python: cfg.Python, Archipelago: cfg.Archipelago}
+	exporter := apexport.Exporter{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago}
 	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Entrypoints: eps, Dir: cfg.RoomsDir(),
 		Exporter: exporter}
-	gameProxy := &proxy.Proxy{Rooms: roomSvc, Entrypoints: eps, PublicURL: cfg.PublicURL, WakeTimeout: 30 * time.Second}
+	gameProxy := &proxy.Proxy{Rooms: roomSvc, Entrypoints: eps, PublicURL: cfg.Server.PublicURL, WakeTimeout: 30 * time.Second}
 	if err := gameProxy.Start(); err != nil {
 		return err
 	}
@@ -119,14 +120,14 @@ func serve(cfg config.Config) error {
 		Config:  cfg,
 	}
 
-	srv := &http.Server{Addr: cfg.Addr, Handler: h.Router(static), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: cfg.Server.Addr, Handler: h.Router(static), ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGQUIT)
 	defer stop()
 
 	errc := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", cfg.Addr)
+		slog.Info("listening", "addr", cfg.Server.Addr)
 		errc <- srv.ListenAndServe()
 	}()
 

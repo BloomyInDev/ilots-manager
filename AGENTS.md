@@ -67,8 +67,9 @@ One action per file in `cmd/server/`.
 ### A new setting
 
 Settings come from defaults, then `ilots.yaml` (or `ILOTS_CONFIG`), then their `ILOTS_*`
-variable. Add one in `internal/config/config.go` through the loader, with both its YAML key
-and its variable, so `config print` lists it, and in `example.ilots.yaml`. Read it nowhere else.
+variable, named from the YAML path (`auth.oidc.issuer` is `ILOTS_AUTH_OIDC_ISSUER`). Add one in
+`internal/config/config.go` through the loader, under the section it belongs to, so `config print`
+lists it, and in `example.ilots.yaml`. Read it nowhere else.
 
 ## Conventions
 

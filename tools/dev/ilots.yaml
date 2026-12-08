@@ -1,5 +1,8 @@
 # make dev's configuration; ILOTS_* variables still win.
-addr: 127.0.0.1:8080
-data: .dev/data
-auth: local
-secure_cookies: false
+server:
+  addr: 127.0.0.1:8080
+  secure_cookies: false
+auth:
+  type: local
+paths:
+  data: .dev/data

@@ -16,7 +16,7 @@ import (
 
 // openDB is for the user commands, which run beside a live server: SQLite's WAL allows that.
 func openDB(cfg config.Config) (*db.DB, error) {
-	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+	if err := os.MkdirAll(cfg.Paths.Data, 0o700); err != nil {
 		return nil, err
 	}
 	return db.Open(cfg.DBPath())
@@ -31,8 +31,8 @@ func userArg(cmd *cli.Command) (string, error) {
 }
 
 func requireLocal(cfg config.Config) error {
-	if cfg.Auth != "local" {
-		return errors.New("ILOTS_AUTH is " + cfg.Auth + ": local passwords are only used with ILOTS_AUTH=local")
+	if cfg.Auth.Type != "local" {
+		return errors.New("auth.type is " + cfg.Auth.Type + ": local passwords are only used with auth.type local")
 	}
 	return nil
 }

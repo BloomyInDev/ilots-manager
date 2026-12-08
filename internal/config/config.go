@@ -15,24 +15,28 @@ import (
 )
 
 // Config holds runtime configuration: defaults, then the YAML file, then ILOTS_* variables.
+// Each section mirrors a top-level YAML key.
 type Config struct {
-	Addr    string
-	DataDir string
-	// Auth is the one login source: "local" (accounts made with the user CLI) or "oidc".
-	Auth string
-	OIDC OIDC
-	// PublicURL is the site's own address: OIDC redirects and links from the game entry points.
-	PublicURL   string
+	Server      Server
+	Auth        Auth
+	Paths       Paths
+	Rooms       Rooms
 	Entrypoints []Entrypoint
-	// IdleShutdown is MultiServer's --auto_shutdown: a room with nobody connected sleeps after it.
-	IdleShutdown time.Duration
-	Archipelago  string
-	Python       string
+}
+
+type Server struct {
+	Addr string
+	// PublicURL is the site's own address: OIDC redirects and links from the game entry points.
+	PublicURL string
 	// SecureCookies marks cookies Secure. Browsers treat localhost as secure, so only plain HTTP
 	// over a LAN address needs it off.
 	SecureCookies bool
-	// Modules is the folder whose *.wasm files are loaded at startup.
-	Modules string
+}
+
+type Auth struct {
+	// Type is the one login source: "local" (accounts made with the user CLI) or "oidc".
+	Type string
+	OIDC OIDC
 }
 
 // OIDC is a generic OpenID Connect provider such as Authelia.
@@ -46,9 +50,22 @@ type OIDC struct {
 	AdminGroup string
 }
 
-func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
+type Paths struct {
+	Data string
+	// Modules is the folder whose *.wasm files are loaded at startup.
+	Modules     string
+	Archipelago string
+	Python      string
+}
 
-func (c Config) RoomsDir() string { return filepath.Join(c.DataDir, "rooms") }
+type Rooms struct {
+	// IdleShutdown is MultiServer's --auto_shutdown: a room with nobody connected sleeps after it.
+	IdleShutdown time.Duration
+}
+
+func (c Config) DBPath() string { return filepath.Join(c.Paths.Data, "ilots.db") }
+
+func (c Config) RoomsDir() string { return filepath.Join(c.Paths.Data, "rooms") }
 
 // Setting is one setting as `config print` shows it.
 type Setting struct {
@@ -84,7 +101,7 @@ func Describe() ([]Setting, error) {
 type loader struct {
 	record   bool
 	settings []Setting
-	// file holds the YAML's scalars by dotted key, such as "oidc.client_id".
+	// file holds the YAML's scalars by dotted key, such as "auth.oidc.client_id".
 	file        map[string]string
 	used        map[string]bool
 	entrypoints []rawEntrypoint
@@ -137,23 +154,31 @@ func flatten(prefix string, m map[string]any, out map[string]string) {
 
 func (l *loader) load() (Config, error) {
 	cfg := Config{
-		Addr:    l.str("addr", "ILOTS_ADDR", ":8080"),
-		DataDir: l.str("data", "ILOTS_DATA", "data"),
-		Auth:    l.choice("auth", "ILOTS_AUTH", "local", "oidc"),
-		OIDC: OIDC{
-			Issuer:       l.str("oidc.issuer", "ILOTS_OIDC_ISSUER", ""),
-			ClientID:     l.str("oidc.client_id", "ILOTS_OIDC_CLIENT_ID", ""),
-			ClientSecret: l.secret("oidc.client_secret", "ILOTS_OIDC_CLIENT_SECRET"),
-			Label:        l.str("oidc.label", "ILOTS_OIDC_LABEL", "Single sign-on"),
-			AdminGroup:   l.str("oidc.admin_group", "ILOTS_OIDC_ADMIN_GROUP", ""),
+		Server: Server{
+			Addr:          l.str("server.addr", ":8080"),
+			PublicURL:     strings.TrimSuffix(l.str("server.public_url", "http://localhost:8080"), "/"),
+			SecureCookies: l.boolean("server.secure_cookies", true),
 		},
-		PublicURL: strings.TrimSuffix(l.str("public_url", "ILOTS_PUBLIC_URL", "http://localhost:8080"), "/"),
+		Auth: Auth{
+			Type: l.choice("auth.type", "local", "oidc"),
+			OIDC: OIDC{
+				Issuer:       l.str("auth.oidc.issuer", ""),
+				ClientID:     l.str("auth.oidc.client_id", ""),
+				ClientSecret: l.secret("auth.oidc.client_secret"),
+				Label:        l.str("auth.oidc.label", "Single sign-on"),
+				AdminGroup:   l.str("auth.oidc.admin_group", ""),
+			},
+		},
+		Paths: Paths{
+			Data:        l.str("paths.data", "data"),
+			Modules:     l.str("paths.modules", "modules"),
+			Archipelago: l.str("paths.archipelago", "third_party/archipelago"),
+			Python:      l.str("paths.python", "third_party/.venv/bin/python"),
+		},
+		Rooms: Rooms{
+			IdleShutdown: l.duration("rooms.idle_shutdown", 2*time.Hour),
+		},
 	}
-	cfg.IdleShutdown = l.duration("idle_shutdown", "ILOTS_IDLE_SHUTDOWN", 2*time.Hour)
-	cfg.SecureCookies = l.boolean("secure_cookies", "ILOTS_SECURE_COOKIES", true)
-	cfg.Archipelago = l.str("archipelago", "ILOTS_ARCHIPELAGO", "third_party/archipelago")
-	cfg.Python = l.str("python", "ILOTS_PYTHON", "third_party/.venv/bin/python")
-	cfg.Modules = l.str("modules", "ILOTS_MODULES", "modules")
 	l.warnUnknown()
 	eps, err := parseEntrypoints(l.entrypoints)
 	if err != nil {
@@ -165,15 +190,20 @@ func (l *loader) load() (Config, error) {
 		src = "default"
 	}
 	for i, e := range eps {
-		l.note(fmt.Sprintf("entrypoints[%d]", i), "", e.describe(), src)
+		l.notePlain(fmt.Sprintf("entrypoints[%d]", i), e.describe(), src)
 	}
 	return cfg, nil
 }
 
+// EnvName is the variable overriding a YAML key: "auth.oidc.issuer" is ILOTS_AUTH_OIDC_ISSUER.
+func EnvName(key string) string {
+	return "ILOTS_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
+}
+
 // raw resolves one setting: the environment wins over the file, which wins over the default.
-func (l *loader) raw(key, env, fallback string) (string, string) {
+func (l *loader) raw(key, fallback string) (string, string) {
 	l.used[key] = true
-	if v := os.Getenv(env); v != "" {
+	if v := os.Getenv(EnvName(key)); v != "" {
 		return v, "env"
 	}
 	if v, ok := l.file[key]; ok {
@@ -182,58 +212,65 @@ func (l *loader) raw(key, env, fallback string) (string, string) {
 	return fallback, "default"
 }
 
-func (l *loader) str(key, env, fallback string) string {
-	v, src := l.raw(key, env, fallback)
-	l.note(key, env, v, src)
+func (l *loader) str(key, fallback string) string {
+	v, src := l.raw(key, fallback)
+	l.note(key, v, src)
 	return v
 }
 
 // choice reads one of allowed, the first being the default.
-func (l *loader) choice(key, env string, allowed ...string) string {
-	v, src := l.raw(key, env, allowed[0])
+func (l *loader) choice(key string, allowed ...string) string {
+	v, src := l.raw(key, allowed[0])
 	if !slices.Contains(allowed, v) {
 		l.warn(key, v, allowed[0])
 		v, src = allowed[0], "default"
 	}
-	l.note(key, env, v, src)
+	l.note(key, v, src)
 	return v
 }
 
-func (l *loader) secret(key, env string) string {
-	v, src := l.raw(key, env, "")
+func (l *loader) secret(key string) string {
+	v, src := l.raw(key, "")
 	shown := "(unset)"
 	if v != "" {
 		shown = "(set)"
 	}
-	l.note(key, env, shown, src)
+	l.note(key, shown, src)
 	return v
 }
 
-func (l *loader) duration(key, env string, fallback time.Duration) time.Duration {
-	raw, src := l.raw(key, env, fallback.String())
+func (l *loader) duration(key string, fallback time.Duration) time.Duration {
+	raw, src := l.raw(key, fallback.String())
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
 		l.warn(key, raw, fallback.String())
 		d, src = fallback, "default"
 	}
-	l.note(key, env, d.String(), src)
+	l.note(key, d.String(), src)
 	return d
 }
 
-func (l *loader) boolean(key, env string, fallback bool) bool {
-	raw, src := l.raw(key, env, strconv.FormatBool(fallback))
+func (l *loader) boolean(key string, fallback bool) bool {
+	raw, src := l.raw(key, strconv.FormatBool(fallback))
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
 		l.warn(key, raw, strconv.FormatBool(fallback))
 		v, src = fallback, "default"
 	}
-	l.note(key, env, strconv.FormatBool(v), src)
+	l.note(key, strconv.FormatBool(v), src)
 	return v
 }
 
-func (l *loader) note(key, env, v, src string) {
+func (l *loader) note(key, v, src string) {
 	if l.record {
-		l.settings = append(l.settings, Setting{Key: key, Env: env, Value: v, Source: src})
+		l.settings = append(l.settings, Setting{Key: key, Env: EnvName(key), Value: v, Source: src})
+	}
+}
+
+// notePlain records a YAML-only setting, which has no variable.
+func (l *loader) notePlain(key, v, src string) {
+	if l.record {
+		l.settings = append(l.settings, Setting{Key: key, Value: v, Source: src})
 	}
 }
 
@@ -248,9 +285,17 @@ func (l *loader) warnUnknown() {
 	if l.record {
 		return
 	}
+	for _, key := range l.unknown() {
+		slog.Warn("unknown setting in the config file", "setting", key)
+	}
+}
+
+func (l *loader) unknown() []string {
+	var out []string
 	for key := range l.file {
 		if !l.used[key] {
-			slog.Warn("unknown setting in the config file", "setting", key)
+			out = append(out, key)
 		}
 	}
+	return out
 }

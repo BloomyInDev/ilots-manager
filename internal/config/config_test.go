@@ -26,8 +26,8 @@ func writeConfig(t *testing.T, content string) {
 }
 
 func TestDescribeHidesSecrets(t *testing.T) {
-	writeConfig(t, "oidc:\n  client_secret: from-file\n")
-	t.Setenv("ILOTS_OIDC_CLIENT_SECRET", "hunter2")
+	writeConfig(t, "auth:\n  oidc:\n    client_secret: from-file\n")
+	t.Setenv("ILOTS_AUTH_OIDC_CLIENT_SECRET", "hunter2")
 	settings, err := Describe()
 	if err != nil {
 		t.Fatal(err)
@@ -42,8 +42,8 @@ func TestDescribeHidesSecrets(t *testing.T) {
 func TestAuthSource(t *testing.T) {
 	cases := map[string]string{"local": "local", "oidc": "oidc", "local,oidc": "local", "ldap": "local", "": "local"}
 	for raw, want := range cases {
-		t.Setenv("ILOTS_AUTH", raw)
-		if got := load(t).Auth; got != want {
+		t.Setenv("ILOTS_AUTH_TYPE", raw)
+		if got := load(t).Auth.Type; got != want {
 			t.Errorf("%q: got %q, want %q", raw, got, want)
 		}
 	}
@@ -51,20 +51,25 @@ func TestAuthSource(t *testing.T) {
 
 func TestFileThenEnvironment(t *testing.T) {
 	writeConfig(t, `
-addr: 127.0.0.1:9999
-data: /srv/ilots
-idle_shutdown: 30m
-secure_cookies: false
-public_url: https://ilots.example/
-oidc:
-  issuer: https://auth.example
-  client_id: ilots
+server:
+  addr: 127.0.0.1:9999
+  secure_cookies: false
+  public_url: https://ilots.example/
+auth:
+  oidc:
+    issuer: https://auth.example
+    client_id: ilots
+paths:
+  data: /srv/ilots
+rooms:
+  idle_shutdown: 30m
 `)
-	t.Setenv("ILOTS_DATA", "/override")
+	t.Setenv("ILOTS_PATHS_DATA", "/override")
 	cfg := load(t)
-	if cfg.Addr != "127.0.0.1:9999" || cfg.DataDir != "/override" || cfg.IdleShutdown.Minutes() != 30 ||
-		cfg.SecureCookies || cfg.PublicURL != "https://ilots.example" || cfg.OIDC.Issuer != "https://auth.example" ||
-		cfg.OIDC.ClientID != "ilots" || cfg.Python != "third_party/.venv/bin/python" {
+	if cfg.Server.Addr != "127.0.0.1:9999" || cfg.Paths.Data != "/override" || cfg.Rooms.IdleShutdown.Minutes() != 30 ||
+		cfg.Server.SecureCookies || cfg.Server.PublicURL != "https://ilots.example" ||
+		cfg.Auth.OIDC.Issuer != "https://auth.example" || cfg.Auth.OIDC.ClientID != "ilots" ||
+		cfg.Paths.Python != "third_party/.venv/bin/python" {
 		t.Errorf("cfg = %+v", cfg)
 	}
 
@@ -72,12 +77,15 @@ oidc:
 	if err != nil {
 		t.Fatal(err)
 	}
-	sources := map[string]string{}
+	sources, envs := map[string]string{}, map[string]string{}
 	for _, s := range settings {
-		sources[s.Key] = s.Source
+		sources[s.Key], envs[s.Key] = s.Source, s.Env
 	}
-	if sources["addr"] != "file" || sources["data"] != "env" || sources["python"] != "default" {
+	if sources["server.addr"] != "file" || sources["paths.data"] != "env" || sources["paths.python"] != "default" {
 		t.Errorf("sources = %v", sources)
+	}
+	if envs["auth.oidc.client_id"] != "ILOTS_AUTH_OIDC_CLIENT_ID" || envs["entrypoints[0]"] != "" {
+		t.Errorf("variables = %v", envs)
 	}
 }
 
@@ -86,7 +94,7 @@ func TestConfigFileErrors(t *testing.T) {
 	if _, err := Load(); err == nil {
 		t.Error("a missing ILOTS_CONFIG file loaded")
 	}
-	writeConfig(t, "addr: [unclosed\n")
+	writeConfig(t, "server: [unclosed\n")
 	if _, err := Load(); err == nil {
 		t.Error("malformed YAML loaded")
 	}
@@ -139,7 +147,7 @@ entrypoints:
 }
 
 func TestDefaultEntrypoint(t *testing.T) {
-	writeConfig(t, "addr: :8080\n")
+	writeConfig(t, "server:\n  addr: :8080\n")
 	eps := load(t).Entrypoints
 	if len(eps) != 1 || eps[0].Type != PortPool || eps[0].Lease != LeasePermanent || eps[0].Ports[0] != 38281 {
 		t.Errorf("default = %+v", eps)
@@ -161,5 +169,19 @@ func TestBadEntrypoints(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Errorf("%s: loaded", name)
 		}
+	}
+}
+
+func TestExampleFileKeys(t *testing.T) {
+	t.Setenv("ILOTS_CONFIG", "../../example.ilots.yaml")
+	l, err := newLoader(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.load(); err != nil {
+		t.Fatal(err)
+	}
+	if unknown := l.unknown(); len(unknown) > 0 {
+		t.Errorf("example.ilots.yaml has keys the loader ignores: %v", unknown)
 	}
 }
