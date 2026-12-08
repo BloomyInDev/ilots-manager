@@ -17,7 +17,7 @@ DEV_PASSWORD := $(or $(ILOTS_ADMIN_PASSWORD),dev)
 DEV_URL ?= http://127.0.0.1:8080
 DEV_SEED := $(DEV_DIR)/seed.zip
 
-.PHONY: generate build run dev dev-room test lint clean archipelago
+.PHONY: generate build modules run dev dev-room test lint clean archipelago
 
 ## generate: templ -> *_templ.go (gitignored, so a fresh checkout needs it before any go command)
 generate:
@@ -27,8 +27,14 @@ generate:
 build: generate
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN) $(PKG)
 
+## modules: each modules/<name>/ Go module -> modules/<name>.wasm, which the server loads at startup
+modules:
+	for dir in modules/*/; do \
+		(cd $$dir && GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o ../$$(basename $$dir).wasm .) || exit 1; \
+	done
+
 ## run: build and run the binary
-run: build
+run: build modules
 	./$(BIN)
 
 ## dev: run the server under air, rebuilt and restarted on every change (css included).
@@ -38,7 +44,7 @@ dev: export ILOTS_ADMIN_PASSWORD := $(DEV_PASSWORD)
 dev: export ILOTS_DATA ?= $(DEV_DIR)/data
 dev: export ILOTS_SECURE_COOKIES ?= false
 dev: export ILOTS_ADDR ?= 127.0.0.1:8080
-dev:
+dev: modules
 	go tool air
 
 ## dev-room: upload a demo room (4 players, no ROM needed) to the running make dev.
@@ -64,6 +70,7 @@ test: generate
 ## lint: golangci-lint, gofmt included
 lint: generate
 	golangci-lint run
+	for dir in modules/*/; do (cd $$dir && GOOS=wasip1 GOARCH=wasm golangci-lint run) || exit 1; done
 
 ## archipelago: check out the pinned Archipelago and install its requirements in $(AP_VENV).
 ## One resolution over every requirements file, so the core pins hold; ModuleUpdate.py
@@ -77,4 +84,4 @@ archipelago:
 
 ## clean: remove build artifacts
 clean:
-	rm -rf bin tmp
+	rm -rf bin tmp modules/*.wasm

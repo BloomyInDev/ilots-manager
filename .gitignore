@@ -7,3 +7,4 @@
 /third_party/.venv/
 *_templ.go
 /.dev/
+/modules/*.wasm
