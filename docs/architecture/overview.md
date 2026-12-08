@@ -89,7 +89,9 @@ Connects to its room like a tracker client:
 
 Host: Extism (built on wazero, pure Go, plugin kits for Rust, Go, JS, AssemblyScript...),
 in `internal/services/modules`. Every `*.wasm` in `paths.modules` (default `modules/`) is loaded
-at startup; the file name is the module's id. The owner turns modules on per room.
+at startup; the file name is the module's id. The owner turns modules on per room; those in
+`modules.enabled_by_default` start on in new rooms. `modules.settings.<id>` reaches the module as
+Extism config (`pdk.GetConfig`), and `modules.timeout` bounds each call.
 
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
 plain Go (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`, exports marked `//go:wasmexport`).

@@ -21,6 +21,7 @@ type Config struct {
 	Auth        Auth
 	Paths       Paths
 	Rooms       Rooms
+	Modules     Modules
 	Entrypoints []Entrypoint
 }
 
@@ -56,6 +57,15 @@ type Paths struct {
 	Modules     string
 	Archipelago string
 	Python      string
+}
+
+type Modules struct {
+	// Timeout bounds one call into a module, so a looping one cannot stall its room's events.
+	Timeout time.Duration
+	// EnabledByDefault lists module IDs (file names without .wasm) turned on in new rooms.
+	EnabledByDefault []string
+	// Settings is each module's configuration by module ID, read in the module with pdk.GetConfig.
+	Settings map[string]map[string]string
 }
 
 type Rooms struct {
@@ -102,9 +112,10 @@ type loader struct {
 	record   bool
 	settings []Setting
 	// file holds the YAML's scalars by dotted key, such as "auth.oidc.client_id".
-	file        map[string]string
-	used        map[string]bool
-	entrypoints []rawEntrypoint
+	file           map[string]string
+	used           map[string]bool
+	entrypoints    []rawEntrypoint
+	moduleSettings map[string]map[string]string
 }
 
 func newLoader(record bool) (*loader, error) {
@@ -124,14 +135,22 @@ func newLoader(record bool) (*loader, error) {
 	if err := yaml.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("config file %s: %w", path, err)
 	}
+	// Lists of objects and free-form maps don't fit the scalar-per-key model: they are YAML only.
 	var typed struct {
 		Entrypoints []rawEntrypoint `yaml:"entrypoints"`
+		Modules     struct {
+			Settings map[string]map[string]string `yaml:"settings"`
+		} `yaml:"modules"`
 	}
 	if err := yaml.Unmarshal(data, &typed); err != nil {
 		return nil, fmt.Errorf("config file %s: %w", path, err)
 	}
 	l.entrypoints = typed.Entrypoints
+	l.moduleSettings = typed.Modules.Settings
 	delete(root, "entrypoints")
+	if mods, ok := root["modules"].(map[string]any); ok {
+		delete(mods, "settings")
+	}
 	flatten("", root, l.file)
 	return l, nil
 }
@@ -144,6 +163,14 @@ func flatten(prefix string, m map[string]any, out map[string]string) {
 		}
 		if sub, ok := v.(map[string]any); ok {
 			flatten(key, sub, out)
+			continue
+		}
+		if list, ok := v.([]any); ok {
+			items := make([]string, len(list))
+			for i, item := range list {
+				items[i] = fmt.Sprint(item)
+			}
+			out[key] = strings.Join(items, ",")
 			continue
 		}
 		if v != nil {
@@ -178,6 +205,16 @@ func (l *loader) load() (Config, error) {
 		Rooms: Rooms{
 			IdleShutdown: l.duration("rooms.idle_shutdown", 2*time.Hour),
 		},
+		Modules: Modules{
+			Timeout:          l.duration("modules.timeout", 5*time.Second),
+			EnabledByDefault: l.list("modules.enabled_by_default"),
+			Settings:         l.moduleSettings,
+		},
+	}
+	for id, settings := range l.moduleSettings {
+		for k, v := range settings {
+			l.notePlain("modules.settings."+id+"."+k, v, "file")
+		}
 	}
 	l.warnUnknown()
 	eps, err := parseEntrypoints(l.entrypoints)
@@ -227,6 +264,19 @@ func (l *loader) choice(key string, allowed ...string) string {
 	}
 	l.note(key, v, src)
 	return v
+}
+
+// list reads a YAML list, or a comma-separated variable.
+func (l *loader) list(key string) []string {
+	v, src := l.raw(key, "")
+	var out []string
+	for item := range strings.SplitSeq(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	l.note(key, strings.Join(out, ","), src)
+	return out
 }
 
 func (l *loader) secret(key string) string {

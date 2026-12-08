@@ -72,7 +72,8 @@ func serve(cfg config.Config) error {
 		}}
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
-	mods := &modules.Host{DB: database, Say: run.Command}
+	mods := &modules.Host{DB: database, Say: run.Command, Timeout: cfg.Modules.Timeout,
+		Settings: cfg.Modules.Settings, EnabledByDefault: cfg.Modules.EnabledByDefault}
 	if err := mods.Load(context.Background(), cfg.Paths.Modules); err != nil {
 		return err
 	}

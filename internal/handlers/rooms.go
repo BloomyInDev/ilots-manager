@@ -140,6 +140,9 @@ func (h *Handlers) createRoom(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
+	if err := h.Modules.EnableDefaults(r.Context(), room); err != nil {
+		slog.Error("enable default modules", "room", room.ID, "err", err)
+	}
 	http.Redirect(w, r, "/rooms/"+room.ID, http.StatusSeeOther)
 }
 

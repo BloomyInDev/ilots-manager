@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	extism "github.com/extism/go-sdk"
 	"github.com/tetratelabs/wazero"
@@ -21,9 +22,6 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
-
-// callTimeout bounds one export call, so a looping module cannot stall the observer.
-const callTimeout = 5000
 
 // replayPage is how many events an enable replays per DB read.
 const replayPage = 500
@@ -51,6 +49,12 @@ type Host struct {
 	DB *db.DB
 	// Say types a chat line in a running room; false when it sleeps.
 	Say func(roomID, text string) bool
+	// Timeout bounds one export call, so a looping module cannot stall the observer.
+	Timeout time.Duration
+	// Settings is each module's configuration by ID, handed to it as Extism config.
+	Settings map[string]map[string]string
+	// EnabledByDefault lists the modules EnableDefaults turns on.
+	EnabledByDefault []string
 
 	modules []*Module
 }
@@ -86,6 +90,16 @@ func (h *Host) Load(ctx context.Context, dir string) error {
 		h.modules = append(h.modules, m)
 		slog.Info("module loaded", "module", m.ID, "name", m.Name, "version", m.Version)
 	}
+	for id := range h.Settings {
+		if _, err := h.module(id); err != nil {
+			slog.Warn("settings for a module that is not loaded", "module", id)
+		}
+	}
+	for _, id := range h.EnabledByDefault {
+		if _, err := h.module(id); err != nil {
+			slog.Warn("module enabled by default is not loaded", "module", id)
+		}
+	}
 	return nil
 }
 
@@ -94,14 +108,16 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
-	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: data}}, Timeout: callTimeout}
+	id := strings.TrimSuffix(filepath.Base(path), ".wasm")
+	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: data}},
+		Timeout: uint64(h.Timeout.Milliseconds()), Config: h.Settings[id]}
 	compiled, err := extism.NewCompiledPlugin(ctx, manifest,
 		extism.PluginConfig{EnableWasi: true, RuntimeConfig: wazero.NewRuntimeConfig().WithCloseOnContextDone(true)},
 		h.hostFunctions())
 	if err != nil {
 		return nil, err
 	}
-	m := &Module{ID: strings.TrimSuffix(filepath.Base(path), ".wasm"), compiled: compiled}
+	m := &Module{ID: id, compiled: compiled}
 	out, err := m.call(ctx, "", "manifest", nil)
 	if err == nil {
 		err = json.Unmarshal(out, &m.Manifest)
@@ -297,6 +313,19 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 		after = events[len(events)-1].ID
 	}
 	return h.DB.EnableModule(room.ID, m.ID)
+}
+
+// EnableDefaults turns on the modules enabled by default, for a room just created.
+func (h *Host) EnableDefaults(ctx context.Context, room models.Room) error {
+	for _, id := range h.EnabledByDefault {
+		if _, err := h.module(id); err != nil {
+			continue
+		}
+		if err := h.Enable(ctx, room, id); err != nil {
+			return fmt.Errorf("module %s: %w", id, err)
+		}
+	}
+	return nil
 }
 
 func (h *Host) Disable(roomID, id string) error {

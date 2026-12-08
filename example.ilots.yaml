@@ -25,6 +25,13 @@ paths:
 rooms:
   idle_shutdown: 2h                   # a room nobody plays in sleeps after this
 
+modules:
+  timeout: 5s                         # per call into a module
+  enabled_by_default: []              # module IDs turned on in new rooms; variable: comma-separated
+  # settings:                         # per module, YAML only; read with pdk.GetConfig, always strings
+  #   deathlink:
+  #     threshold: "10"
+
 # Where players connect; see docs/architecture/overview.md. YAML only, no variable.
 # Without this key: one permanent port_pool "default" on 38281-38380, shown as localhost.
 # entrypoints:

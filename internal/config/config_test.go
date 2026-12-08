@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -183,5 +184,26 @@ func TestExampleFileKeys(t *testing.T) {
 	}
 	if unknown := l.unknown(); len(unknown) > 0 {
 		t.Errorf("example.ilots.yaml has keys the loader ignores: %v", unknown)
+	}
+}
+
+func TestModules(t *testing.T) {
+	writeConfig(t, `
+modules:
+  timeout: 2s
+  enabled_by_default: [deathlink, tracker]
+  settings:
+    deathlink:
+      threshold: 10
+      message: "{player} died"
+`)
+	m := load(t).Modules
+	if m.Timeout.Seconds() != 2 || strings.Join(m.EnabledByDefault, " ") != "deathlink tracker" ||
+		m.Settings["deathlink"]["threshold"] != "10" || m.Settings["deathlink"]["message"] != "{player} died" {
+		t.Errorf("modules = %+v", m)
+	}
+	t.Setenv("ILOTS_MODULES_ENABLED_BY_DEFAULT", "a, b")
+	if got := load(t).Modules.EnabledByDefault; strings.Join(got, " ") != "a b" {
+		t.Errorf("from the variable: %v", got)
 	}
 }

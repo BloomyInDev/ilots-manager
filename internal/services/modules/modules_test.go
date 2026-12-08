@@ -48,7 +48,7 @@ func setup(t *testing.T) (*Host, *db.DB, models.Room, *[]said) {
 		t.Fatal(err)
 	}
 	var lines []said
-	h := &Host{DB: database, Say: func(roomID, text string) bool {
+	h := &Host{DB: database, Timeout: 5 * time.Second, EnabledByDefault: []string{"deathlink", "missing"}, Say: func(roomID, text string) bool {
 		lines = append(lines, said{roomID, text})
 		return true
 	}}
@@ -127,5 +127,16 @@ func TestSayNeverRunsACommand(t *testing.T) {
 	h.do(h.Modules()[0], room, action{Type: "say", Text: "//exit\nsecond line"})
 	if len(*lines) != 1 || (*lines)[0].text != "exit second line" {
 		t.Errorf("said = %v", *lines)
+	}
+}
+
+func TestEnableDefaults(t *testing.T) {
+	h, _, room, _ := setup(t)
+	if err := h.EnableDefaults(context.Background(), room); err != nil {
+		t.Fatal(err)
+	}
+	enabled, err := h.Enabled(room.ID)
+	if err != nil || len(enabled) != 1 || enabled[0].ID != "deathlink" {
+		t.Errorf("enabled = %v, err %v", enabled, err)
 	}
 }
