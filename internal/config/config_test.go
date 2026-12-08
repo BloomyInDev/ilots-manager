@@ -1,9 +1,6 @@
 package config
 
-import (
-	"slices"
-	"testing"
-)
+import "testing"
 
 func TestPortRange(t *testing.T) {
 	cases := []struct {
@@ -34,18 +31,12 @@ func TestDescribeHidesSecrets(t *testing.T) {
 	}
 }
 
-func TestAuthSources(t *testing.T) {
-	cases := map[string][]string{
-		"local":       {"local"},
-		"oidc, local": {"oidc", "local"},
-		"oidc,oidc":   {"oidc"},
-		"local,ldap":  {"local"},
-		"":            {"local"},
-	}
+func TestAuthSource(t *testing.T) {
+	cases := map[string]string{"local": "local", "oidc": "oidc", "local,oidc": "local", "ldap": "local", "": "local"}
 	for raw, want := range cases {
 		t.Setenv("ILOTS_AUTH", raw)
-		if got := Load().Auth; !slices.Equal(got, want) {
-			t.Errorf("%q: got %v, want %v", raw, got, want)
+		if got := Load().Auth; got != want {
+			t.Errorf("%q: got %q, want %q", raw, got, want)
 		}
 	}
 }

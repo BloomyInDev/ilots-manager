@@ -15,8 +15,8 @@ import (
 type Config struct {
 	Addr    string
 	DataDir string
-	// Auth lists the enabled login sources: "local" (accounts made with the user CLI), "oidc".
-	Auth []string
+	// Auth is the one login source: "local" (accounts made with the user CLI) or "oidc".
+	Auth string
 	OIDC OIDC
 	// PublicHost is what players type in their client; BindHost is what MultiServer listens on.
 	PublicHost string
@@ -44,8 +44,6 @@ type OIDC struct {
 	// PublicURL is the site's own address, which the provider redirects back to.
 	PublicURL string
 }
-
-func (c Config) AuthEnabled(source string) bool { return slices.Contains(c.Auth, source) }
 
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
 
@@ -79,7 +77,7 @@ func (l *loader) load() Config {
 	return Config{
 		Addr:    l.env("ILOTS_ADDR", ":8080"),
 		DataDir: l.env("ILOTS_DATA", "data"),
-		Auth:    l.list("ILOTS_AUTH", []string{"local"}, []string{"local", "oidc"}),
+		Auth:    l.choice("ILOTS_AUTH", "local", "oidc"),
 		OIDC: OIDC{
 			Issuer:       l.env("ILOTS_OIDC_ISSUER", ""),
 			ClientID:     l.env("ILOTS_OIDC_CLIENT_ID", ""),
@@ -108,21 +106,14 @@ func (l *loader) env(key, fallback string) string {
 	return v
 }
 
-// list reads a comma-separated subset of allowed; anything else falls back whole.
-func (l *loader) list(key string, fallback, allowed []string) []string {
-	raw := l.env(key, strings.Join(fallback, ","))
-	var out []string
-	for _, item := range strings.Split(raw, ",") {
-		item = strings.TrimSpace(item)
-		if !slices.Contains(allowed, item) {
-			l.warn(key, raw, strings.Join(fallback, ","))
-			return fallback
-		}
-		if !slices.Contains(out, item) {
-			out = append(out, item)
-		}
+// choice reads one of allowed, the first being the default.
+func (l *loader) choice(key string, allowed ...string) string {
+	raw := l.env(key, allowed[0])
+	if !slices.Contains(allowed, raw) {
+		l.warn(key, raw, allowed[0])
+		return allowed[0]
 	}
-	return out
+	return raw
 }
 
 func (l *loader) secret(key string) string {

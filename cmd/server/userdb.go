@@ -31,8 +31,8 @@ func userArg(cmd *cli.Command) (string, error) {
 }
 
 func requireLocal(cfg config.Config) error {
-	if !cfg.AuthEnabled("local") {
-		return errors.New("local accounts are off: add local to ILOTS_AUTH")
+	if cfg.Auth != "local" {
+		return errors.New("ILOTS_AUTH is " + cfg.Auth + ": local passwords are only used with ILOTS_AUTH=local")
 	}
 	return nil
 }

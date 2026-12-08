@@ -12,7 +12,7 @@ tracker, and WASM modules on top (deathlink counter first).
 | Game server | Upstream `MultiServer.py`, one process per room, unmodified. |
 | Generation | Not handled. Owners upload an already generated `.zip` or `.archipelago`. |
 | Archipelago files | Read by `tools/ap-export`, a Python CLI printing JSON. Python stays out of the backend. |
-| Users | `ILOTS_AUTH` picks the login sources: `local` (accounts made with the `user` CLI), `oidc` (any OpenID Connect provider, Authelia here), or both. Users own rooms; admins see every room. |
+| Users | `ILOTS_AUTH` picks one login source: `local` (accounts made with the `user` CLI) or `oidc` (any OpenID Connect provider, Authelia here), never both. Users own rooms; admins see every room. |
 | Players | Anonymous. Room link plus one password, the same for the page and the game. |
 | Modules | WASM, trusted: whoever installs a module owns the consequences. No sanitizer, no CSP. |
 | Module HTML | Module routes return raw HTML, rendered inside a wrapper box in the room layout. |
@@ -116,11 +116,12 @@ ABI v1, JSON in, JSON out:
 
 ### Accounts
 
-- `local`: `ilots-manager user add [--admin] <name>` on the host; there is no sign-up page.
-- `oidc`: code flow with PKCE, state and nonce. A subject seen for the first time gets a new
+- `ILOTS_AUTH=local`: `ilots-manager user add [--admin] <name>` on the host; there is no sign-up
+  page. `user add` and `user passwd` refuse to run under `oidc`.
+- `ILOTS_AUTH=oidc`: code flow with PKCE, state and nonce. A subject seen for the first time gets a new
   non-admin account named after `preferred_username` (then the email's local part), with a
   `-2`, `-3`... suffix when taken. It is never matched to an existing account by name or email,
-  or the provider's users could take over local accounts. `user admin <name>` promotes it.
+  or the provider's users could take over accounts left from a switch away from `local`. `user admin <name>` promotes it.
 - Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for 30 days.
 - Rooms made before accounts existed have no owner; the first account created takes them.
 - The owner and admins manage a room (manage page, console, modules, delete, spoiler) and

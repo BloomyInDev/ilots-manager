@@ -40,7 +40,7 @@ type OIDC struct {
 // NewOIDC fetches the provider's discovery document, so a wrong issuer fails at startup.
 func NewOIDC(ctx context.Context, cfg config.OIDC, database *db.DB, secureCookies bool) (*OIDC, error) {
 	if cfg.Issuer == "" || cfg.ClientID == "" {
-		return nil, errors.New("ILOTS_AUTH has oidc but ILOTS_OIDC_ISSUER or ILOTS_OIDC_CLIENT_ID is empty")
+		return nil, errors.New("ILOTS_AUTH is oidc but ILOTS_OIDC_ISSUER or ILOTS_OIDC_CLIENT_ID is empty")
 	}
 	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
 	if err != nil {
@@ -128,8 +128,8 @@ func (o *OIDC) account(cl claims) (models.User, error) {
 	if base == "" {
 		base = "user"
 	}
-	// A taken name gets a suffix: matching it to the existing account would let the provider's
-	// users take over local accounts.
+	// A taken name gets a suffix: matching it to an account left from ILOTS_AUTH=local would let
+	// the provider's users take it over.
 	for i := 1; i <= 100; i++ {
 		name := base
 		if i > 1 {

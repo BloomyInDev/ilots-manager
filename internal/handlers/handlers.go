@@ -20,7 +20,7 @@ type Handlers struct {
 	Feed    *feed.Service
 	Modules *modules.Host
 	Auth    *auth.Service
-	// Local and OIDC are nil when ILOTS_AUTH leaves them out.
+	// ILOTS_AUTH picks one: the other is nil.
 	Local  *auth.Local
 	OIDC   *auth.OIDC
 	Config config.Config

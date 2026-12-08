@@ -44,14 +44,14 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	var local *auth.Local
-	if cfg.AuthEnabled("local") {
+	var oidcLogin *auth.OIDC
+	switch cfg.Auth {
+	case "local":
 		local = &auth.Local{DB: database}
 		if users, err := database.Users(); err == nil && len(users) == 0 {
 			slog.Warn("no account yet: create one with `ilots-manager user add --admin <name>`")
 		}
-	}
-	var oidcLogin *auth.OIDC
-	if cfg.AuthEnabled("oidc") {
+	case "oidc":
 		if oidcLogin, err = auth.NewOIDC(context.Background(), cfg.OIDC, database, cfg.SecureCookies); err != nil {
 			return err
 		}
