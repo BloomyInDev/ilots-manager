@@ -27,7 +27,7 @@ browser ──HTTP──> ilots-manager (Go)
                     ├─ runner: starts/stops one MultiServer.py per room
                     ├─ observer: one websocket client per running room ──> event log
                     ├─ modules: WASM, fed from the event log
-                    └─ proxy: entry points ──> the room's 127.0.0.1 port
+                    └─ proxy: entry points ──> the room's 127.0.0.1 port; deathlinks ──> event log
 game clients ──ws──> proxy ──ws──> MultiServer.py (one per room, private port)
 ```
 
@@ -66,12 +66,13 @@ Connects to its room like a tracker client:
 
 ```json
 {"cmd": "Connect", "name": "<any slot name>", "game": null, "password": "<room password>",
- "tags": ["Tracker", "DeathLink"], "items_handling": 0, "uuid": "ilots-manager",
+ "tags": ["Tracker"], "items_handling": 0, "uuid": "ilots-manager",
  "version": {...}, "slot_data": false}
 ```
 
-- `Tracker` allows an empty `game`. `DeathLink` makes the server forward deathlink
-  `Bounced` packets to it. It never sends one.
+- `Tracker` allows an empty `game`. No `DeathLink` tag: the observer sits on a player's slot, so
+  once a module keeps deaths inside groups it would only see its own group's. The proxy records
+  deathlinks instead (Entry points).
 - `PrintJSON` is broadcast to the whole team, so one observer sees every `ItemSend`, `Hint`,
   `Join`, `Part`, `Chat`, `Goal`, `Release`, `Collect`.
 - Every packet of interest is appended to the event log as-is (type, timestamp, JSON).
@@ -90,8 +91,8 @@ Connects to its room like a tracker client:
   logs an event, someone's presence changes, or the room starts or stops. Module boxes are not
   in the stream: the page fetches each again from `/rooms/{id}/panels/{module}` every 15 s.
 - Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,
-  `CommandResult` and `AdminCommandResult`, which only answer us, and our own `Join`. A deathlink
-  `Bounced` is logged as `DeathLink`. `internal/services/feed` turns the ids into names for the
+  `CommandResult` and `AdminCommandResult`, which only answer us, and our own `Join`.
+  `internal/services/feed` turns the ids into names for the
   room page's activity feed.
 
 ### Modules (WASM)
@@ -121,7 +122,8 @@ ABI v1, JSON in, JSON out:
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
 - `room` is `{id, name, base, slots: [{slot, name, game, type}]}`, `base` being the module's route
-  prefix in that room. `ts` is Unix milliseconds; `payload` is the packet as the observer logged it.
+  prefix in that room. `ts` is Unix milliseconds; `payload` is the packet as the observer (or, for a
+  `DeathLink`, the proxy) logged it.
 - `viewer` is `{manager, slots}`: `manager` is true for the room's owner and admins, so a module
   can show them a settings form; `slots` are the ones the visitor marked as theirs on the room
   page, which anyone can claim. Anyone with the room password can still post to a module route: a module checks
@@ -187,6 +189,12 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
   reachable from its old address. A browser opening a game address is sent to the room page.
 - `public_ports` maps pool ports to what a forwarder in front (a VPS) exposes, when they differ.
   The forwarder itself stays out of this app: it forwards the whole pool statically.
+- The proxy relays websocket messages, not bytes, compressed on both legs when the client asks.
+  Server messages pass untouched; it only notes the slot in `Connected`. A client `Bounce` before
+  `Connected` is dropped. After it, a `Bounce` tagged `DeathLink` is logged as `DeathLink`, the
+  packet as MultiServer will deliver it (`cmd` `Bounced`) and before any module reshapes it; then
+  every bounce goes through `transform_bounce` (Modules). Deaths sent while the observer is
+  down are therefore not lost.
 
 - Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for `auth.session_ttl`
   (30 days by default).

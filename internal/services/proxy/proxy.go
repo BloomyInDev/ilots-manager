@@ -8,8 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +30,10 @@ type Proxy struct {
 	// PublicURL is where a browser opening a game address is sent: the room's page.
 	PublicURL   string
 	WakeTimeout time.Duration
+	// Bounces, when set, reshapes the players' Bounce packets.
+	Bounces Bounces
+	// Record gets each DeathLink a player sends, before any reshaping, as the event log's "DeathLink".
+	Record func(roomID, typ string, payload []byte)
 
 	servers []*http.Server
 	wg      sync.WaitGroup
@@ -148,14 +150,5 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, id string, ok bool
 		http.Error(w, "this address now belongs to another room", http.StatusServiceUnavailable)
 		return
 	}
-
-	target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
-	rp := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) { pr.SetURL(target) },
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			slog.Warn("relay to room", "room", room.ID, "err", err)
-			w.WriteHeader(http.StatusBadGateway)
-		},
-	}
-	rp.ServeHTTP(w, r)
+	p.relay(w, r, room.ID, port)
 }

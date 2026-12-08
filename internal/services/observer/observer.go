@@ -39,7 +39,7 @@ type Observer struct {
 	// Alive reports whether the room's server still runs; the observer stops retrying once it doesn't.
 	Alive func(roomID string) bool
 	Retry time.Duration
-	// Record gets each logged event: a PrintJSON under its type, a deathlink as "DeathLink".
+	// Record gets each logged event, a PrintJSON under its type. Deathlinks come from the proxy.
 	Record func(roomID, typ string, payload []byte)
 	// Changed runs after someone's online or goal status may have changed.
 	Changed func(roomID string)
@@ -193,7 +193,7 @@ func (w *watch) session(ctx context.Context, room Room) error {
 
 	connect := map[string]any{
 		"cmd": "Connect", "name": room.SlotName, "game": "", "password": room.Password,
-		"tags": []string{"Tracker", "DeathLink"}, "items_handling": 0, "uuid": "ilots-manager", "slot_data": false,
+		"tags": []string{"Tracker"}, "items_handling": 0, "uuid": "ilots-manager", "slot_data": false,
 		"version": map[string]any{"major": 0, "minor": 6, "build": 8, "class": "Version"},
 	}
 	if err := wsjson.Write(ctx, c, []any{connect}); err != nil {
@@ -229,10 +229,6 @@ func (w *watch) session(ctx context.Context, room Room) error {
 				}
 			case "SetReply":
 				w.setStatus(team, p.Key, p.Value)
-			case "Bounced":
-				if slices.Contains(p.Tags, "DeathLink") {
-					w.record("DeathLink", raw)
-				}
 			case "PrintJSON":
 				// The server announces our own join too; it isn't a player.
 				if p.Type == "Join" && p.Slot == self && !skippedSelf && slices.Contains(p.Tags, "Tracker") {

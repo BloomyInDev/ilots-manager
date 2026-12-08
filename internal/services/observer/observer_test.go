@@ -140,16 +140,11 @@ func TestObserverRecordsEvents(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := wsjson.Write(ctx, bob, []any{
-		map[string]any{"cmd": "Say", "text": "hello there"},
-		map[string]any{"cmd": "Bounce", "tags": []string{"DeathLink"},
-			"data": map[string]any{"time": 1700000000.5, "source": "Bob", "cause": "Bob fell in a pit"}},
-	})
+	err := wsjson.Write(ctx, bob, []any{map[string]any{"cmd": "Say", "text": "hello there"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the chat line", func() bool { return rec.has("Chat", "hello there") })
-	eventually(t, "the deathlink", func() bool { return rec.has("DeathLink", "Bob fell in a pit") })
 
 	if rec.has("Join", "Alice") || rec.has("Tutorial", "") {
 		t.Errorf("logged the observer's own connection: %v", rec.events)

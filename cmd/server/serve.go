@@ -163,7 +163,7 @@ func serve(cfg config.Config) error {
 		return parts, err
 	}
 	gameProxy := &proxy.Proxy{Rooms: roomSvc, Entrypoints: eps, PublicURL: cfg.Server.PublicURL,
-		WakeTimeout: cfg.Rooms.StartTimeout}
+		WakeTimeout: cfg.Rooms.StartTimeout, Bounces: mods, Record: record}
 	if err := gameProxy.Start(); err != nil {
 		return err
 	}
