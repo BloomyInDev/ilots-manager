@@ -23,6 +23,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/live"
+	"github.com/bloomyindev/ilots-manager/internal/services/metrics"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/proxy"
@@ -76,6 +77,24 @@ func serve(cfg config.Config) error {
 	}
 	defer mods.Close(context.Background())
 	hub := live.New()
+	var obs *observer.Observer
+	stats := metrics.New(metrics.Sources{
+		Rooms: func() (int, error) {
+			rooms, err := database.Rooms()
+			return len(rooms), err
+		},
+		Awake: run.Awake,
+		Online: func(roomID string) int {
+			n := 0
+			for _, st := range obs.States(roomID) {
+				if st.Online {
+					n++
+				}
+			}
+			return n
+		},
+		Modules: mods.Modules,
+	})
 	record := func(roomID, typ string, payload []byte) {
 		ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}
 		var err error
@@ -83,6 +102,7 @@ func serve(cfg config.Config) error {
 			slog.Error("record event", "room", roomID, "type", typ, "err", err)
 			return
 		}
+		stats.Recorded(typ)
 		hub.Notify(roomID)
 		room, err := database.Room(roomID)
 		if err != nil {
@@ -104,7 +124,7 @@ func serve(cfg config.Config) error {
 			record(id, "RoomSleep", lifecycle("The room went to sleep."))
 		}
 	}
-	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record, Changed: hub.Notify}
+	obs = &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record, Changed: hub.Notify}
 	mods.Presence = func(roomID string) map[int]modules.Presence {
 		states := obs.States(roomID)
 		if states == nil {
@@ -150,6 +170,7 @@ func serve(cfg config.Config) error {
 		Feed:    feedSvc,
 		Modules: mods,
 		Live:    hub,
+		Metrics: metricsHandler(stats, cfg.Server.MetricsToken),
 		Auth:    authSvc,
 		Local:   local,
 		OIDC:    oidcLogin,
@@ -191,4 +212,11 @@ func serve(cfg config.Config) error {
 func lifecycle(text string) []byte {
 	payload, _ := json.Marshal(map[string]any{"data": []map[string]string{{"text": text}}})
 	return payload
+}
+
+func metricsHandler(m *metrics.Metrics, token string) http.Handler {
+	if token == "" {
+		return nil
+	}
+	return m.Handler(token)
 }

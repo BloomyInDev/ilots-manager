@@ -185,6 +185,14 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
 - The owner and admins manage a room (manage page, console, modules, delete, spoiler) and
   enter it without its password. To anyone else, its manage routes don't exist (404).
 
+### Metrics
+
+With `server.metrics_token` set, `/metrics` serves Prometheus metrics to a scraper sending
+`Authorization: Bearer <token>` (Prometheus: `authorization: {credentials: <token>}`); unset, the
+route doesn't exist. The site is public behind Traefik, hence the token. Rooms, awake rooms and
+players online are read at scrape time; events recorded count by type; each module's calls,
+failures and call time come from the same counters as `/admin/modules`; plus Go and process metrics.
+
 ### Data model (SQLite)
 
 | Table | Columns |

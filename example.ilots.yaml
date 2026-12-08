@@ -7,6 +7,7 @@ server:
   public_url: http://localhost:8080   # this site's address: OIDC redirects, game address links
   secure_cookies: true                # off only for plain HTTP on a LAN address
   trusted_proxies: []                 # IPs or CIDRs allowed to set X-Forwarded-For, such as Traefik's
+  metrics_token: ""                   # serves /metrics to "Authorization: Bearer <token>"; empty: no /metrics
   log:
     level: info                       # debug, info, warn or error
     format: text                      # text or json

@@ -22,6 +22,9 @@ func (h *Handlers) Router(static fs.FS) http.Handler {
 	r.Method(http.MethodHead, "/static/*", assets)
 
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	if h.Metrics != nil {
+		r.Method(http.MethodGet, "/metrics", h.Metrics)
+	}
 	r.Get("/login", h.loginForm)
 	r.Post("/login", h.loginSubmit)
 	r.Post("/logout", h.logout)

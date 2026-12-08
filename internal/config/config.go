@@ -33,6 +33,8 @@ type Server struct {
 	TrustedProxies []netip.Prefix
 	// PublicURL is the site's own address: OIDC redirects and links from the game entry points.
 	PublicURL string
+	// MetricsToken, when set, serves /metrics to requests bearing it; unset, there is no /metrics.
+	MetricsToken string
 	// SecureCookies marks cookies Secure. Browsers treat localhost as secure, so only plain HTTP
 	// over a LAN address needs it off.
 	SecureCookies bool
@@ -201,6 +203,7 @@ func (l *loader) load() (Config, error) {
 			Addr:          l.str("server.addr", ":8080"),
 			PublicURL:     strings.TrimSuffix(l.str("server.public_url", "http://localhost:8080"), "/"),
 			SecureCookies: l.boolean("server.secure_cookies", true),
+			MetricsToken:  l.secret("server.metrics_token"),
 			Log: Log{
 				Level:  logLevels[l.choice("server.log.level", "info", "debug", "warn", "error")],
 				Format: l.choice("server.log.format", "text", "json"),

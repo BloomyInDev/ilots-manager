@@ -21,6 +21,8 @@ type Handlers struct {
 	Feed    *feed.Service
 	Modules *modules.Host
 	Live    *live.Hub
+	// Metrics serves /metrics; nil when no token is configured.
+	Metrics http.Handler
 	Auth    *auth.Service
 	// auth.type picks one: the other is nil.
 	Local  *auth.Local
