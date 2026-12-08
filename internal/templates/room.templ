@@ -161,9 +161,12 @@ templ RoomPage(v RoomView) {
 							<p class="hint">Your client asks for the room password: the same one as this page.</p>
 						}
 					}
-					if v.Admin {
-						<a class="btn btn-quiet sidebar-action" href={ templ.SafeURL("/rooms/" + v.Room.ID + "/manage") }>Manage room</a>
-					}
+					<div class="sidebar-actions">
+						<a class="btn btn-quiet" href={ templ.SafeURL("/rooms/" + v.Room.ID + "/tracker") }>Multiworld tracker</a>
+						if v.Admin {
+							<a class="btn btn-quiet" href={ templ.SafeURL("/rooms/" + v.Room.ID + "/manage") }>Manage room</a>
+						}
+					</div>
 				</section>
 			</aside>
 			<section class="panel players">
@@ -187,7 +190,7 @@ templ RoomPage(v RoomView) {
 										}
 									</td>
 									<td class="actions">
-										<button class="btn btn-quiet btn-sm" type="button" disabled title="The tracker isn't built yet">Tracker</button>
+										<a class="btn btn-quiet btn-sm" href={ trackerURL(v.Room.ID, s.Slot) }>Tracker</a>
 									</td>
 								</tr>
 							}

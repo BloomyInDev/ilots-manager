@@ -1,0 +1,191 @@
+package templates
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
+)
+
+func trackerURL(roomID string, slot int) templ.SafeURL {
+	return templ.SafeURL("/rooms/" + roomID + "/tracker/" + strconv.Itoa(slot))
+}
+
+// ago reads like WebHost's "Last Activity", in words rather than seconds.
+func ago(t time.Time) string {
+	if t.IsZero() {
+		return "None"
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + " min ago"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + " h ago"
+	}
+	return strconv.Itoa(int(d.Hours()/24)) + " days ago"
+}
+
+templ trackerHead(room models.Room, title string, back templ.SafeURL, backLabel string) {
+	<div class="room-head">
+		<nav class="crumbs"><a href={ back }>{ backLabel }</a></nav>
+		<h1>{ title }</h1>
+		<p class="muted">{ room.Name } · refreshes on its own</p>
+	</div>
+	<input class="tracker-search" type="search" placeholder="Search" aria-label="Search the tables"/>
+}
+
+templ hintTable(roomID string, hints []tracker.HintRow, self int) {
+	<section class="panel">
+		<h2>Hints</h2>
+		<div class="table-wrap">
+			<table id="hints-table">
+				<thead>
+					<tr><th>Finder</th><th>Receiver</th><th>Item</th><th>Location</th><th>Game</th><th>Entrance</th><th class="center">Found</th></tr>
+				</thead>
+				<tbody>
+					for _, h := range hints {
+						<tr>
+							<td>
+								@hintPlayer(roomID, h.FinderSlot, h.Finder, self)
+							</td>
+							<td>
+								@hintPlayer(roomID, h.ReceiverSlot, h.Receiver, self)
+							</td>
+							<td>{ h.Item }</td>
+							<td>{ h.Location }</td>
+							<td>{ h.Game }</td>
+							<td>{ h.Entrance }</td>
+							<td class="center">
+								if h.Found {
+									✔
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		if len(hints) == 0 {
+			<p class="muted">No hints yet.</p>
+		}
+	</section>
+}
+
+templ hintPlayer(roomID string, slot int, name string, self int) {
+	if slot == self {
+		<strong>{ name }</strong>
+	} else {
+		<a href={ trackerURL(roomID, slot) }>{ name }</a>
+	}
+}
+
+templ TrackerPage(room models.Room, admin bool, t tracker.Room) {
+	@Layout("Tracker · "+room.Name, admin) {
+		<div class="tracker-page">
+			@trackerHead(room, "Multiworld tracker", templ.SafeURL("/rooms/"+room.ID), room.Name)
+			<section class="panel">
+				<div class="table-wrap">
+					<table id="checks-table">
+						<thead>
+							<tr>
+								<th>#</th>
+								<th>Name</th>
+								<th>Game</th>
+								<th>Status</th>
+								<th class="center">Checks</th>
+								<th class="center">%</th>
+								<th class="center">Last activity</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, p := range t.Players {
+								<tr>
+									<td><a href={ trackerURL(room.ID, p.Slot) }>{ strconv.Itoa(p.Slot) }</a></td>
+									<td>{ p.Name }</td>
+									<td>{ p.Game }</td>
+									<td>{ p.Status }</td>
+									<td class="center">{ strconv.Itoa(p.Checked) }/{ strconv.Itoa(p.Total) }</td>
+									<td class="center">{ p.Percent }</td>
+									<td class="center">{ ago(p.LastActivity) }</td>
+								</tr>
+							}
+						</tbody>
+						<tfoot>
+							<tr>
+								<td colspan="2">Total</td>
+								<td>All games</td>
+								<td>{ strconv.Itoa(t.Total.Completed) }/{ strconv.Itoa(t.Total.Players) } complete</td>
+								<td class="center">{ strconv.Itoa(t.Total.Checked) }/{ strconv.Itoa(t.Total.Locations) }</td>
+								<td class="center">{ t.Total.Percent }</td>
+								<td></td>
+							</tr>
+						</tfoot>
+					</table>
+				</div>
+			</section>
+			@hintTable(room.ID, t.Hints, 0)
+		</div>
+		<script src="/static/js/tracker.js" defer></script>
+	}
+}
+
+templ PlayerTrackerPage(room models.Room, admin bool, p tracker.Player) {
+	@Layout(p.Name+" · Tracker", admin) {
+		<div class="tracker-page">
+			@trackerHead(room, p.Name+"'s tracker", templ.SafeURL("/rooms/"+room.ID+"/tracker"), "Multiworld tracker")
+			<p class="tracker-summary">{ p.Game } · { strconv.Itoa(p.Checked) }/{ strconv.Itoa(p.Total) } checks ({ p.Percent }%)</p>
+			<div class="tracker-grid">
+				<section class="panel">
+					<h2>Received items</h2>
+					<div class="table-wrap">
+						<table id="received-table">
+							<thead>
+								<tr><th>Item</th><th class="center">Amount</th><th class="center">Last order received</th></tr>
+							</thead>
+							<tbody>
+								for _, it := range p.Items {
+									<tr>
+										<td>{ it.Name }</td>
+										<td class="center">{ strconv.Itoa(it.Count) }</td>
+										<td class="center">{ strconv.Itoa(it.LastOrder) }</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					if len(p.Items) == 0 {
+						<p class="muted">Nothing received yet.</p>
+					}
+				</section>
+				<section class="panel">
+					<h2>Locations</h2>
+					<div class="table-wrap">
+						<table id="locations-table">
+							<thead>
+								<tr><th>Location</th><th class="center">Checked</th></tr>
+							</thead>
+							<tbody>
+								for _, l := range p.Locations {
+									<tr>
+										<td>{ l.Name }</td>
+										<td class="center">
+											if l.Checked {
+												✔
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			</div>
+			@hintTable(room.ID, p.Hints, p.Slot)
+		</div>
+		<script src="/static/js/tracker.js" defer></script>
+	}
+}

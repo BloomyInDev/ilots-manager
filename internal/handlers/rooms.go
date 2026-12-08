@@ -18,6 +18,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
+	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
 	"github.com/bloomyindev/ilots-manager/internal/templates"
 )
 
@@ -32,6 +33,8 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.With(h.Auth.RequireAdmin).Get("/{id}/manage", h.manageRoom)
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Get("/{id}/status.json", h.roomStatus)
+	r.Get("/{id}/tracker", h.roomTracker)
+	r.Get("/{id}/tracker/{slot}", h.playerTracker)
 	r.Get("/{id}/files/{name}", h.roomFile)
 	r.With(h.Auth.RequireAdmin).Post("/{id}/delete", h.deleteRoom)
 	return r
@@ -159,6 +162,54 @@ func (h *Handlers) roomStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// enterRoom loads a room the visitor may see; anyone else is sent to its password form.
+func (h *Handlers) enterRoom(w http.ResponseWriter, r *http.Request) (models.Room, bool) {
+	room, _, ok := h.loadRoom(w, r)
+	if !ok {
+		return room, false
+	}
+	if !h.Auth.CanEnter(r, room) {
+		http.Redirect(w, r, "/rooms/"+room.ID, http.StatusSeeOther)
+		return room, false
+	}
+	return room, true
+}
+
+func (h *Handlers) roomTracker(w http.ResponseWriter, r *http.Request) {
+	room, ok := h.enterRoom(w, r)
+	if !ok {
+		return
+	}
+	t, err := h.Tracker.Room(r.Context(), room.ID)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	render(w, r, http.StatusOK, templates.TrackerPage(room, h.Auth.IsAdmin(r), t))
+}
+
+func (h *Handlers) playerTracker(w http.ResponseWriter, r *http.Request) {
+	room, ok := h.enterRoom(w, r)
+	if !ok {
+		return
+	}
+	slot, err := strconv.Atoi(chi.URLParam(r, "slot"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	p, err := h.Tracker.Player(r.Context(), room.ID, slot)
+	if errors.Is(err, tracker.ErrNoSuchPlayer) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	render(w, r, http.StatusOK, templates.PlayerTrackerPage(room, h.Auth.IsAdmin(r), p))
+}
+
 func (h *Handlers) unlockRoom(w http.ResponseWriter, r *http.Request) {
 	room, _, ok := h.loadRoom(w, r)
 	if !ok {
@@ -207,6 +258,7 @@ func (h *Handlers) roomFile(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) deleteRoom(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
+	h.Tracker.Forget(id)
 	if err := h.Rooms.Delete(id); err != nil && !errors.Is(err, db.ErrNotFound) {
 		fail(w, r, err)
 		return

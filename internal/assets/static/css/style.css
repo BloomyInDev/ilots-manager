@@ -406,7 +406,9 @@ tbody tr:last-child td {
 }
 
 main:has(.room-layout),
-body:has(.room-layout) .topbar-inner {
+main:has(.tracker-page),
+body:has(.room-layout) .topbar-inner,
+body:has(.tracker-page) .topbar-inner {
 	max-width: none;
 	padding-left: 1.5rem;
 	padding-right: 1.5rem;
@@ -431,7 +433,10 @@ body:has(.room-layout) .topbar-inner {
 	font-size: 1.375rem;
 }
 
-.sidebar-action {
+.sidebar-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
 	margin-top: 1rem;
 }
 
@@ -629,7 +634,50 @@ tr.hl td {
 	margin: 0;
 }
 
+.tracker-page {
+	display: flex;
+	flex-direction: column;
+	gap: 1.5rem;
+}
+
+.tracker-search {
+	max-width: 20rem;
+	font: inherit;
+	padding: 0.5rem 0.75rem;
+	color: var(--text);
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+}
+
+.tracker-summary {
+	margin: 0;
+	font-weight: 600;
+}
+
+.tracker-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 1.5rem;
+	align-items: start;
+}
+
+th.center,
+td.center {
+	text-align: center;
+}
+
+tfoot td {
+	font-weight: 600;
+	border-top: 1px solid var(--line);
+	border-bottom: 0;
+}
+
 @media (max-width: 64rem) {
+	.tracker-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
 	.room-layout {
 		grid-template-columns: minmax(0, 1fr);
 	}

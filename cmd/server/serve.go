@@ -21,6 +21,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
+	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
 )
 
 // serve runs until SIGINT/SIGTERM/SIGQUIT, then stops every room so each one saves.
@@ -53,12 +54,15 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("mount static assets: %w", err)
 	}
+	exporter := apexport.Exporter{Python: cfg.Python, Archipelago: cfg.Archipelago}
+	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Dir: cfg.RoomsDir(),
+		Exporter: exporter, PortMin: cfg.PortMin, PortMax: cfg.PortMax}
 	h := &handlers.Handlers{
-		Rooms: &rooms.Service{DB: database, Runner: run, Observer: obs, Dir: cfg.RoomsDir(),
-			Exporter: apexport.Exporter{Python: cfg.Python, Archipelago: cfg.Archipelago},
-			PortMin:  cfg.PortMin, PortMax: cfg.PortMax},
-		Auth:   authSvc,
-		Config: cfg,
+		Rooms: roomSvc,
+		// A tracker visit makes a running room save at most every 10 s, so it lags by that much.
+		Tracker: &tracker.Service{Rooms: roomSvc, Exporter: exporter, SaveEvery: 10 * time.Second, SaveWait: 2 * time.Second},
+		Auth:    authSvc,
+		Config:  cfg,
 	}
 
 	srv := &http.Server{Addr: cfg.Addr, Handler: h.Router(static), ReadHeaderTimeout: 10 * time.Second}
