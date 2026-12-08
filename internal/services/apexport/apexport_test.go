@@ -34,3 +34,23 @@ func TestMultidataRejectsGarbage(t *testing.T) {
 		t.Fatal("want an error for a file that is not a multiworld")
 	}
 }
+
+func TestSave(t *testing.T) {
+	// Alice checked two locations and hinted a third; Bob reached his goal, which released the rest.
+	sv, err := testExporter(t).Save(context.Background(), "testdata/checksfinder-2p.apsave")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sv.LocationChecks["2"]) != 25 || len(sv.LocationChecks["1"]) == 0 {
+		t.Errorf("location checks %v", sv.LocationChecks)
+	}
+	if sv.ClientStatus["2"] != 30 {
+		t.Errorf("Bob's status = %d, want goal (30)", sv.ClientStatus["2"])
+	}
+	if h := sv.Hints["1"]; len(h) != 1 || h[0].Location != 81002 || h[0].Found {
+		t.Errorf("Alice's hints %+v", h)
+	}
+	if len(sv.ReceivedItems["1"]) == 0 || sv.LastActivity["1"] == 0 {
+		t.Errorf("received %v, activity %v", sv.ReceivedItems, sv.LastActivity)
+	}
+}

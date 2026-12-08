@@ -2,6 +2,7 @@
 
 Run it with Archipelago's own interpreter, so its classes can be unpickled:
     third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago multidata seed.zip
+    third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago save seed.apsave
 """
 
 import argparse
@@ -52,6 +53,41 @@ def multidata(path: str) -> dict:
             game: {"items": package["item_name_to_id"], "locations": package["location_name_to_id"]}
             for game, package in data["datapackage"].items()
         },
+        "precollected": {str(slot): list(items) for slot, items in data["precollected_items"].items()},
+    }
+
+
+def save(path: str) -> dict:
+    """Team 0 only, as WebHost's tracker. game_options is left out: it holds both passwords."""
+    import zlib
+    from Utils import restricted_loads
+
+    with open(path, "rb") as f:
+        data = restricted_loads(zlib.decompress(f.read()))
+
+    def team0(mapping):
+        return {str(slot): value for (team, slot), value in mapping.items() if team == 0}
+
+    received = {
+        str(slot): [[i.item, i.location, i.player, i.flags] for i in items]
+        for (team, slot, remote), items in data.get("received_items", {}).items()
+        if team == 0 and remote
+    }
+    hints = {
+        slot: [
+            {"receiving_player": h.receiving_player, "finding_player": h.finding_player, "location": h.location,
+             "item": h.item, "found": h.found, "entrance": h.entrance, "item_flags": h.item_flags}
+            for h in sorted(found_hints, key=lambda h: (h.finding_player, h.location))
+        ]
+        for slot, found_hints in team0(data.get("hints", {})).items()
+    }
+    return {
+        "location_checks": {slot: sorted(checks) for slot, checks in team0(data.get("location_checks", {})).items()},
+        "received_items": received,
+        "hints": hints,
+        "client_status": {slot: int(status) for slot, status in team0(data.get("client_game_state", {})).items()},
+        "last_activity": {str(slot): ts for (team, slot), ts in data.get("client_activity_timers", ()) if team == 0},
+        "aliases": team0(data.get("name_aliases", {})),
     }
 
 
@@ -60,6 +96,7 @@ def main() -> None:
     parser.add_argument("--archipelago", required=True, help="path to the Archipelago checkout")
     sub = parser.add_subparsers(dest="kind", required=True)
     sub.add_parser("multidata", help="a generated .zip or .archipelago").add_argument("file")
+    sub.add_parser("save", help="a MultiServer .apsave").add_argument("file")
     args = parser.parse_args()
 
     file = os.path.abspath(args.file)
@@ -68,7 +105,7 @@ def main() -> None:
 
     # Archipelago prints while importing; stdout must carry the JSON alone.
     with contextlib.redirect_stdout(sys.stderr):
-        result = multidata(file)
+        result = multidata(file) if args.kind == "multidata" else save(file)
     json.dump(result, sys.stdout)
 
 
