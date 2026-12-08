@@ -278,12 +278,12 @@ func TestRoomState(t *testing.T) {
 
 func TestViewer(t *testing.T) {
 	h, _, room, _ := setupProbe(t, nil)
-	panels := h.Panels(context.Background(), room, Viewer{Manager: true})
-	if len(panels) != 1 || !strings.Contains(panels[0].HTML, `"viewer":{"manager":true}`) {
+	panels := h.Panels(context.Background(), room, Viewer{Manager: true, Slots: []int{2}})
+	if len(panels) != 1 || !strings.Contains(panels[0].HTML, `"viewer":{"manager":true,"slots":[2]}`) {
 		t.Errorf("panel input = %+v", panels)
 	}
 	_, resp, err := h.Route(context.Background(), room, "probe", Request{Method: "GET", Path: "/", Viewer: Viewer{}})
-	if err != nil || !strings.Contains(resp.HTML, `"viewer":{"manager":false}`) {
+	if err != nil || !strings.Contains(resp.HTML, `"viewer":{"manager":false,`) {
 		t.Errorf("route input = %s, err %v", resp.HTML, err)
 	}
 }
