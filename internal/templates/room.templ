@@ -3,6 +3,7 @@ package templates
 import (
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,6 +27,8 @@ type RoomView struct {
 	States    map[int]observer.State
 	Feed      []feed.Line
 	Panels    []modules.Panel
+	// Mine are the slots this browser said it plays.
+	Mine []int
 }
 
 type ManageView struct {
@@ -206,9 +209,15 @@ templ RoomPage(v RoomView) {
 							<tbody>
 								for _, s := range v.Slots {
 									{{ st := v.States[s.Slot] }}
-									<tr data-slot={ strconv.Itoa(s.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) }>
+									{{ mine := slices.Contains(v.Mine, s.Slot) }}
+									<tr data-slot={ strconv.Itoa(s.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) } class={ templ.KV("mine", mine) }>
 										<td>{ strconv.Itoa(s.Slot) }</td>
-										<td>{ s.Name }</td>
+										<td>
+											{ s.Name }
+											if mine {
+												<span class="you">you</span>
+											}
+										</td>
 										<td>{ s.Game }</td>
 										<td><span class="pstatus">{ stateLabel(st) }</span></td>
 										<td>
@@ -217,6 +226,17 @@ templ RoomPage(v RoomView) {
 											}
 										</td>
 										<td class="actions">
+											<form class="claim" method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/claim") }>
+												<input type="hidden" name="slot" value={ strconv.Itoa(s.Slot) }/>
+												<input type="hidden" name="mine" value={ strconv.FormatBool(!mine) }/>
+												<button class="btn btn-quiet btn-sm" type="submit">
+													if mine {
+														Not me
+													} else {
+														That's me
+													}
+												</button>
+											</form>
 											<a class="btn btn-quiet btn-sm" href={ trackerURL(v.Room.ID, s.Slot) }>Tracker</a>
 										</td>
 									</tr>

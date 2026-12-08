@@ -13,7 +13,7 @@ tracker, and WASM modules on top (deathlink counter first).
 | Generation | Not handled. Owners upload an already generated `.zip` or `.archipelago`. |
 | Archipelago files | Read by `tools/ap-export`, a Python CLI printing JSON. Python stays out of the backend. |
 | Users | `auth.type` picks one login source: `local` (accounts made with the `user` CLI) or `oidc` (any OpenID Connect provider, Authelia here), never both. Users own rooms; admins see every room. |
-| Players | Anonymous. Room link plus one password, the same for the page and the game. |
+| Players | Anonymous. Room link plus one password, the same for the page and the game. A visitor may mark the slots they play ("That's me", several allowed), kept in a cookie: their word only, nothing is gated on it. |
 | Modules | WASM, trusted: whoever installs a module owns the consequences. No sanitizer, no CSP. |
 | Module HTML | Module routes return raw HTML, rendered inside a wrapper box in the room layout. |
 | Game traffic | MultiServer listens on `127.0.0.1` only. A built-in proxy relays each player's websocket from the configured entry points (hostname, port pool, IP pool). |
@@ -114,8 +114,9 @@ ABI v1, JSON in, JSON out:
   before calling the module.
 - `room` is `{id, name, base, slots: [{slot, name, game, type}]}`, `base` being the module's route
   prefix in that room. `ts` is Unix milliseconds; `payload` is the packet as the observer logged it.
-- `viewer` is `{manager}`: true for the room's owner and admins, so a module can show them a
-  settings form. Anyone with the room password can still post to a module route: a module checks
+- `viewer` is `{manager, slots}`: `manager` is true for the room's owner and admins, so a module
+  can show them a settings form; `slots` are the ones the visitor marked as theirs on the room
+  page, which anyone can claim. Anyone with the room password can still post to a module route: a module checks
   `manager` itself before acting on such a form.
 - An event also carries `text`, the line a text client would print, and `parts`, that line in runs
   of `{text, class, slot}` with ids already resolved: `class` is `player`, `item` (plus

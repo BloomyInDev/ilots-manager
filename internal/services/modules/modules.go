@@ -531,6 +531,8 @@ type Panel struct {
 type Viewer struct {
 	// Manager is the room's owner or an admin.
 	Manager bool `json:"manager"`
+	// Slots are the ones the viewer said they play, on the room page.
+	Slots []int `json:"slots"`
 }
 
 // Panels renders the room page boxes of the room's modules; one that fails is left out.

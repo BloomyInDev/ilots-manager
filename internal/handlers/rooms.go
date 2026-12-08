@@ -39,6 +39,7 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.Get("/{id}", h.roomPage)
 	r.With(h.requireManager).Get("/{id}/manage", h.manageRoom)
 	r.Post("/{id}/unlock", h.unlockRoom)
+	r.Post("/{id}/claim", h.claimSlot)
 	r.Get("/{id}/status.json", h.roomStatus)
 	r.Get("/{id}/events", h.roomEvents)
 	r.With(h.requireManager).Get("/{id}/console", h.consoleLog)
@@ -206,7 +207,8 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 	if view.Feed, err = h.Feed.Lines(r.Context(), room.ID, 0, feedSize); err != nil {
 		slog.Error("room feed", "room", room.ID, "err", err)
 	}
-	view.Panels = h.Modules.Panels(r.Context(), room, h.viewer(r, room))
+	view.Mine = claimedSlots(r, room, slots)
+	view.Panels = h.Modules.Panels(r.Context(), room, h.viewer(r, room, slots))
 	render(w, r, http.StatusOK, templates.RoomPage(view))
 }
 
@@ -263,7 +265,7 @@ func (h *Handlers) toggleModule(w http.ResponseWriter, r *http.Request) {
 
 // moduleRoute hands /rooms/{id}/m/{module}/... to the module, behind the room password.
 func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
-	room, ok := h.enterRoom(w, r)
+	room, slots, ok := h.enterRoom(w, r)
 	if !ok {
 		return
 	}
@@ -272,7 +274,7 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := modules.Request{Method: r.Method, Path: "/" + chi.URLParam(r, "*"), Query: r.URL.Query(),
-		Form: r.PostForm, Viewer: h.viewer(r, room)}
+		Form: r.PostForm, Viewer: h.viewer(r, room, slots)}
 	m, resp, err := h.Modules.Route(r.Context(), room, chi.URLParam(r, "module"), req)
 	if errors.Is(err, modules.ErrNoSuchModule) {
 		http.NotFound(w, r)
@@ -285,8 +287,8 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 	render(w, r, resp.Status, templates.ModulePage(room, m.Name, resp.HTML))
 }
 
-func (h *Handlers) viewer(r *http.Request, room models.Room) modules.Viewer {
-	return modules.Viewer{Manager: h.Auth.CanManage(r, room)}
+func (h *Handlers) viewer(r *http.Request, room models.Room, slots []models.Slot) modules.Viewer {
+	return modules.Viewer{Manager: h.Auth.CanManage(r, room), Slots: claimedSlots(r, room, slots)}
 }
 
 // roomEvents gives the feed's polling the lines after ?after=, as list items.
@@ -354,20 +356,20 @@ func (h *Handlers) roomStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // enterRoom loads a room the visitor may see; anyone else is sent to its password form.
-func (h *Handlers) enterRoom(w http.ResponseWriter, r *http.Request) (models.Room, bool) {
-	room, _, ok := h.loadRoom(w, r)
+func (h *Handlers) enterRoom(w http.ResponseWriter, r *http.Request) (models.Room, []models.Slot, bool) {
+	room, slots, ok := h.loadRoom(w, r)
 	if !ok {
-		return room, false
+		return room, nil, false
 	}
 	if !h.Auth.CanEnter(r, room) {
 		http.Redirect(w, r, "/rooms/"+room.ID, http.StatusSeeOther)
-		return room, false
+		return room, nil, false
 	}
-	return room, true
+	return room, slots, true
 }
 
 func (h *Handlers) roomTracker(w http.ResponseWriter, r *http.Request) {
-	room, ok := h.enterRoom(w, r)
+	room, _, ok := h.enterRoom(w, r)
 	if !ok {
 		return
 	}
@@ -380,7 +382,7 @@ func (h *Handlers) roomTracker(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) playerTracker(w http.ResponseWriter, r *http.Request) {
-	room, ok := h.enterRoom(w, r)
+	room, _, ok := h.enterRoom(w, r)
 	if !ok {
 		return
 	}
