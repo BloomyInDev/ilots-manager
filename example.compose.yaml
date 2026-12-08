@@ -1,0 +1,25 @@
+# Copy to compose.yaml next to an ilots.yaml (see example.ilots.yaml), then: docker compose up -d
+# First account: docker compose run --rm -T ilots user add --admin <name> <<< '<password>'
+
+services:
+  ilots:
+    build: .                            # needs the submodule: git submodule update --init
+    image: ilots-manager
+    restart: unless-stopped
+    # Rooms get 15s to save on shutdown; Docker's default 10s would kill them mid-save.
+    stop_grace_period: 30s
+    environment:
+      ILOTS_CONFIG: /etc/ilots/ilots.yaml
+    volumes:
+      - ./ilots.yaml:/etc/ilots/ilots.yaml:ro
+      - data:/data
+    ports:
+      - "8080:8080"                     # the web UI, or drop it and route through Traefik
+      # One line per port_pool range in ilots.yaml. Keep pools small: Docker publishes each port.
+      - "38281-38288:38281-38288"
+      # A domain entry point listens on one port: set its listen to 0.0.0.0:<port>, not
+      # 127.0.0.1, since Traefik or the published port reaches it from outside the container.
+      # - "38280:38280"
+
+volumes:
+  data:

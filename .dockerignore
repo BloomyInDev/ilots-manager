@@ -1,0 +1,11 @@
+.git
+**/.git
+**/__pycache__
+bin
+tmp
+data
+.dev
+ilots.yaml
+third_party/.venv
+**/*_templ.go
+modules/*.wasm
