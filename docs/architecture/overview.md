@@ -101,14 +101,18 @@ ABI v1, JSON in, JSON out:
 | Export | Input | Output |
 |---|---|---|
 | `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool}` |
-| `on_event` | `{room, event: {id, ts, type, payload}, replay}` | `[actions]` |
+| `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
 | `panel` | `{room}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room}` | `{status, html}` |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
-- `room` is `{id, name, base}`, `base` being the module's route prefix in that room. `ts` is Unix
-  milliseconds; `payload` is the packet as the observer logged it.
+- `room` is `{id, name, base, slots: [{slot, name, game, type}]}`, `base` being the module's route
+  prefix in that room. `ts` is Unix milliseconds; `payload` is the packet as the observer logged it.
+- An event also carries `text`, the line a text client would print, and `parts`, that line in runs
+  of `{text, class, slot}` with ids already resolved: `class` is `player`, `item` (plus
+  `progression`, `useful` or `trap`), `location` or `entrance`, and `slot` the player named or
+  whose world holds the item or location.
 - Host functions (namespace `extism:host/user`): `kv_get(key) -> value` (0 when unset) and
   `kv_set(key, value)`, scoped to module and room. Logging is Extism's own `log`.
 - Actions v1: `{"type": "say", "text": ...}`, a `[Server]:` chat line in the room. A leading `/`

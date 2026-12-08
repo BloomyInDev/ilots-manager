@@ -1,0 +1,82 @@
+// The probe stores what the host hands it, so tests can read it back through its routes.
+package main
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/extism/go-pdk"
+)
+
+//go:wasmimport extism:host/user kv_get
+func kvGet(key uint64) uint64
+
+//go:wasmimport extism:host/user kv_set
+func kvSet(key, value uint64)
+
+func get(key string) []byte {
+	k := pdk.AllocateString(key)
+	defer k.Free()
+	off := kvGet(k.Offset())
+	if off == 0 {
+		return nil
+	}
+	mem := pdk.FindMemory(off)
+	defer mem.Free()
+	return mem.ReadBytes()
+}
+
+func set(key string, value []byte) {
+	k, v := pdk.AllocateString(key), pdk.AllocateBytes(value)
+	kvSet(k.Offset(), v.Offset())
+	k.Free()
+	v.Free()
+}
+
+//go:wasmexport manifest
+func manifest() int32 {
+	_ = pdk.OutputJSON(map[string]any{"name": "Probe", "version": "0",
+		"events": []string{"ItemSend", "Chat"}, "panel": true, "routes": true})
+	return 0
+}
+
+//go:wasmexport on_event
+func onEvent() int32 {
+	in := pdk.Input()
+	set("event", in)
+	var e struct {
+		Event struct {
+			Text string `json:"text"`
+		} `json:"event"`
+	}
+	_ = json.Unmarshal(in, &e)
+	if say, _ := pdk.GetConfig("say"); say == "1" {
+		_ = pdk.OutputJSON([]map[string]string{{"type": "say", "text": e.Event.Text}})
+		return 0
+	}
+	pdk.OutputString("[]")
+	return 0
+}
+
+//go:wasmexport panel
+func panel() int32 {
+	pdk.Output(pdk.Input())
+	return 0
+}
+
+//go:wasmexport handle_route
+func handleRoute() int32 {
+	in := pdk.Input()
+	var req struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(in, &req)
+	html := string(in)
+	if key, ok := strings.CutPrefix(req.Path, "/kv/"); ok {
+		html = string(get(key))
+	}
+	_ = pdk.OutputJSON(map[string]any{"status": 200, "html": html})
+	return 0
+}
+
+func main() {}

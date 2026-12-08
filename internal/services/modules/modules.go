@@ -55,6 +55,8 @@ type Host struct {
 	Settings map[string]map[string]string
 	// EnabledByDefault lists the modules EnableDefaults turns on.
 	EnabledByDefault []string
+	// Describe resolves an event's ids into the text a client would print.
+	Describe func(ctx context.Context, ev models.Event) ([]Part, error)
 
 	modules []*Module
 }
@@ -64,11 +66,45 @@ type Room struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Base is the URL prefix of the module's routes in this room, without a trailing slash.
-	Base string `json:"base"`
+	Base  string `json:"base"`
+	Slots []Slot `json:"slots"`
 }
 
-func roomFor(room models.Room, module string) Room {
-	return Room{ID: room.ID, Name: room.Name, Base: "/rooms/" + room.ID + "/m/" + module}
+type Slot struct {
+	Slot int    `json:"slot"`
+	Name string `json:"name"`
+	Game string `json:"game"`
+	// Type is "player", or "group" for an item link.
+	Type string `json:"type"`
+}
+
+// Part is one run of an event's text, ids resolved: Class and Slot as in feed.Part.
+type Part struct {
+	Text  string `json:"text"`
+	Class string `json:"class,omitempty"`
+	Slot  int    `json:"slot"`
+}
+
+// roomInfo is a room as modules see it, before Base, which depends on the module.
+type roomInfo struct {
+	room  models.Room
+	slots []Slot
+}
+
+func (h *Host) roomInfo(room models.Room) roomInfo {
+	info := roomInfo{room: room, slots: []Slot{}}
+	slots, err := h.DB.Slots(room.ID)
+	if err != nil {
+		slog.Error("slots of room", "room", room.ID, "err", err)
+	}
+	for _, s := range slots {
+		info.slots = append(info.slots, Slot{Slot: s.Slot, Name: s.Name, Game: s.Game, Type: s.Type})
+	}
+	return info
+}
+
+func (r roomInfo) For(module string) Room {
+	return Room{ID: r.room.ID, Name: r.room.Name, Base: "/rooms/" + r.room.ID + "/m/" + module, Slots: r.slots}
 }
 
 type scopeKey struct{}
@@ -215,6 +251,26 @@ type event struct {
 	Time    int64           `json:"ts"`
 	Type    string          `json:"type"`
 	Payload json.RawMessage `json:"payload"`
+	Text    string          `json:"text"`
+	Parts   []Part          `json:"parts"`
+}
+
+func (h *Host) event(ctx context.Context, ev models.Event) event {
+	out := event{ID: ev.ID, Time: ev.Time.UnixMilli(), Type: ev.Type, Payload: ev.Payload, Parts: []Part{}}
+	if h.Describe == nil {
+		return out
+	}
+	parts, err := h.Describe(ctx, ev)
+	if err != nil {
+		slog.Error("describe event", "room", ev.RoomID, "event", ev.ID, "err", err)
+		return out
+	}
+	var text strings.Builder
+	for _, p := range parts {
+		text.WriteString(p.Text)
+	}
+	out.Text, out.Parts = text.String(), parts
+	return out
 }
 
 type action struct {
@@ -229,16 +285,22 @@ func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) 
 		slog.Error("modules of room", "room", room.ID, "err", err)
 		return
 	}
+	var info *roomInfo
+	var e event
 	for _, m := range h.modules {
 		if slices.Contains(enabled, m.ID) && slices.Contains(m.Events, ev.Type) {
-			h.feed(ctx, m, room, ev, false)
+			if info == nil {
+				i := h.roomInfo(room)
+				info, e = &i, h.event(ctx, ev)
+			}
+			h.feed(ctx, m, *info, e, false)
 		}
 	}
 }
 
-func (h *Host) feed(ctx context.Context, m *Module, room models.Room, ev models.Event, replay bool) {
-	in := eventInput{Room: roomFor(room, m.ID), Replay: replay,
-		Event: event{ID: ev.ID, Time: ev.Time.UnixMilli(), Type: ev.Type, Payload: ev.Payload}}
+func (h *Host) feed(ctx context.Context, m *Module, info roomInfo, e event, replay bool) {
+	room := info.room
+	in := eventInput{Room: info.For(m.ID), Replay: replay, Event: e}
 	out, err := m.call(ctx, room.ID, "on_event", in)
 	if err != nil {
 		slog.Error("module on_event", "module", m.ID, "room", room.ID, "err", err)
@@ -297,6 +359,7 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	if err := h.DB.KVClear(m.ID, room.ID); err != nil {
 		return err
 	}
+	info := h.roomInfo(room)
 	for after := int64(0); ; {
 		events, err := h.DB.EventsFrom(room.ID, after, replayPage)
 		if err != nil {
@@ -304,7 +367,7 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 		}
 		for _, ev := range events {
 			if slices.Contains(m.Events, ev.Type) {
-				h.feed(ctx, m, room, ev, true)
+				h.feed(ctx, m, info, h.event(ctx, ev), true)
 			}
 		}
 		if len(events) < replayPage {
@@ -348,11 +411,12 @@ func (h *Host) Panels(ctx context.Context, room models.Room) []Panel {
 		return nil
 	}
 	var panels []Panel
+	info := h.roomInfo(room)
 	for _, m := range mods {
 		if !m.Panel {
 			continue
 		}
-		out, err := m.call(ctx, room.ID, "panel", map[string]any{"room": roomFor(room, m.ID)})
+		out, err := m.call(ctx, room.ID, "panel", map[string]any{"room": info.For(m.ID)})
 		if err != nil {
 			slog.Error("module panel", "module", m.ID, "room", room.ID, "err", err)
 			continue
@@ -386,7 +450,7 @@ func (h *Host) Route(ctx context.Context, room models.Room, id string, req Reque
 		return nil, Response{}, ErrNoSuchModule
 	}
 	m := mods[i]
-	req.Room = roomFor(room, m.ID)
+	req.Room = h.roomInfo(room).For(m.ID)
 	out, err := m.call(ctx, room.ID, "handle_route", req)
 	if err != nil {
 		return m, Response{}, err

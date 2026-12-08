@@ -29,6 +29,8 @@ type Line struct {
 type Part struct {
 	Text  string
 	Class string
+	// Slot is the player a player part names, or whose world an item or location belongs to.
+	Slot int
 }
 
 // Lines returns the newest events after afterID, oldest first.
@@ -46,6 +48,15 @@ func (s *Service) Lines(ctx context.Context, roomID string, afterID int64, limit
 		lines[i] = render(ev, names)
 	}
 	return lines, nil
+}
+
+// Describe renders one event alone, for a module.
+func (s *Service) Describe(ctx context.Context, ev models.Event) (Line, error) {
+	names, err := s.Tracker.Names(ctx, ev.RoomID)
+	if err != nil {
+		return Line{}, err
+	}
+	return render(ev, names), nil
 }
 
 type names interface {
@@ -101,17 +112,17 @@ func part(jp jsonPart, n names) Part {
 	id, err := strconv.ParseInt(jp.Text, 10, 64)
 	switch {
 	case jp.Type == "player_id" && err == nil:
-		return Part{Text: n.Player(int(id)), Class: "player"}
+		return Part{Text: n.Player(int(id)), Class: "player", Slot: int(id)}
 	case jp.Type == "player_name":
 		return Part{Text: jp.Text, Class: "player"}
 	case jp.Type == "item_id" && err == nil:
-		return Part{Text: n.Item(jp.Player, id), Class: itemClass(jp.Flags)}
+		return Part{Text: n.Item(jp.Player, id), Class: itemClass(jp.Flags), Slot: jp.Player}
 	case jp.Type == "item_name":
-		return Part{Text: jp.Text, Class: itemClass(jp.Flags)}
+		return Part{Text: jp.Text, Class: itemClass(jp.Flags), Slot: jp.Player}
 	case jp.Type == "location_id" && err == nil:
-		return Part{Text: n.Location(jp.Player, id), Class: "location"}
+		return Part{Text: n.Location(jp.Player, id), Class: "location", Slot: jp.Player}
 	case jp.Type == "location_name":
-		return Part{Text: jp.Text, Class: "location"}
+		return Part{Text: jp.Text, Class: "location", Slot: jp.Player}
 	case jp.Type == "entrance_name":
 		return Part{Text: jp.Text, Class: "entrance"}
 	}

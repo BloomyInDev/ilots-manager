@@ -39,6 +39,9 @@ func TestRenderItemSend(t *testing.T) {
 	if l.Parts[2].Class != "item progression" || l.Parts[0].Class != "player" || l.Parts[6].Class != "location" {
 		t.Errorf("classes = %+v", l.Parts)
 	}
+	if l.Parts[0].Slot != 1 || l.Parts[2].Slot != 2 || l.Parts[6].Slot != 1 {
+		t.Errorf("slots = %+v", l.Parts)
+	}
 }
 
 func TestRenderDeathLink(t *testing.T) {

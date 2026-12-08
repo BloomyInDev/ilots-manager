@@ -2,6 +2,7 @@ package modules
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -14,23 +15,30 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
-var modulesDir string
+// modulesDir holds the deathlink module, probeDir the probe from testdata.
+var modulesDir, probeDir string
 
 func TestMain(m *testing.M) {
+	modulesDir = buildModule("../../../modules/deathlink", "deathlink")
+	probeDir = buildModule("testdata/probe", "probe")
+	code := m.Run()
+	_ = os.RemoveAll(modulesDir)
+	_ = os.RemoveAll(probeDir)
+	os.Exit(code)
+}
+
+func buildModule(src, name string) string {
 	dir, err := os.MkdirTemp("", "ilots-modules")
 	if err != nil {
 		panic(err)
 	}
-	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-o", filepath.Join(dir, "deathlink.wasm"), ".")
-	cmd.Dir = "../../../modules/deathlink"
+	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-o", filepath.Join(dir, name+".wasm"), ".")
+	cmd.Dir = src
 	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		panic("build the deathlink module: " + string(out))
+		panic("build the " + name + " module: " + string(out))
 	}
-	modulesDir = dir
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
+	return dir
 }
 
 type said struct{ room, text string }
@@ -57,6 +65,88 @@ func setup(t *testing.T) (*Host, *db.DB, models.Room, *[]said) {
 	}
 	t.Cleanup(func() { h.Close(context.Background()) })
 	return h, database, room, &lines
+}
+
+// setupProbe loads the probe alone, enabled in a room with two slots.
+func setupProbe(t *testing.T, settings map[string]string) (*Host, *db.DB, models.Room, *[]said) {
+	t.Helper()
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	room := models.Room{ID: "abc", Name: "Room", ServerPassword: "x", SeedName: "1", APVersion: "0.6.8",
+		CreatedAt: time.Now()}
+	slots := []models.Slot{{Slot: 1, Name: "Alice", Game: "A Link to the Past", Type: "player"},
+		{Slot: 2, Name: "Bob", Game: "Hollow Knight", Type: "player"}}
+	if err := database.CreateRoom(room, slots); err != nil {
+		t.Fatal(err)
+	}
+	var lines []said
+	h := &Host{DB: database, Timeout: 5 * time.Second, Settings: map[string]map[string]string{"probe": settings},
+		Say: func(roomID, text string) bool {
+			lines = append(lines, said{roomID, text})
+			return true
+		},
+		Describe: func(_ context.Context, ev models.Event) ([]Part, error) {
+			return []Part{{Text: "Alice", Class: "player", Slot: 1}, {Text: " sent "},
+				{Text: "Hookshot", Class: "item progression", Slot: 2}, {Text: " to "},
+				{Text: "Bob", Class: "player", Slot: 2}}, nil
+		}}
+	if err := h.Load(context.Background(), probeDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close(context.Background()) })
+	if err := h.Enable(context.Background(), room, "probe"); err != nil {
+		t.Fatal(err)
+	}
+	return h, database, room, &lines
+}
+
+// probeKV reads back what the probe stored under key.
+func probeKV(t *testing.T, h *Host, room models.Room, key string) string {
+	t.Helper()
+	_, resp, err := h.Route(context.Background(), room, "probe", Request{Method: "GET", Path: "/kv/" + key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.HTML
+}
+
+func addEvent(t *testing.T, database *db.DB, typ, payload string) models.Event {
+	t.Helper()
+	ev := models.Event{RoomID: "abc", Time: time.UnixMilli(1_700_000_000_000), Type: typ, Payload: []byte(payload)}
+	id, err := database.AddEvent(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev.ID = id
+	return ev
+}
+
+func TestEventsCarryNames(t *testing.T) {
+	h, database, room, lines := setupProbe(t, map[string]string{"say": "1"})
+	h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{"cmd":"PrintJSON","type":"ItemSend"}`))
+
+	var in struct {
+		Room  Room `json:"room"`
+		Event struct {
+			Text  string `json:"text"`
+			Parts []Part `json:"parts"`
+		} `json:"event"`
+	}
+	if err := json.Unmarshal([]byte(probeKV(t, h, room, "event")), &in); err != nil {
+		t.Fatal(err)
+	}
+	if in.Event.Text != "Alice sent Hookshot to Bob" || len(in.Event.Parts) != 5 || in.Event.Parts[2].Slot != 2 {
+		t.Errorf("event = %+v", in.Event)
+	}
+	if len(in.Room.Slots) != 2 || in.Room.Slots[1] != (Slot{Slot: 2, Name: "Bob", Game: "Hollow Knight", Type: "player"}) {
+		t.Errorf("slots = %+v", in.Room.Slots)
+	}
+	if len(*lines) != 1 || (*lines)[0].text != "Alice sent Hookshot to Bob" {
+		t.Errorf("said = %v", *lines)
+	}
 }
 
 func deathlink(t *testing.T, database *db.DB, source, cause string) models.Event {
