@@ -21,7 +21,8 @@ type RoomView struct {
 	Running bool
 	// WakeError is why the server could not be started, shown instead of the connect box.
 	WakeError string
-	Admin     bool
+	// Manager is the owner or an admin.
+	Manager bool
 	States    map[int]observer.State
 	Feed      []feed.Line
 	Panels    []modules.Panel
@@ -133,7 +134,7 @@ templ roomCrumbs(room models.Room) {
 }
 
 templ RoomLocked(room models.Room, wrong bool) {
-	@Layout(room.Name, false) {
+	@Layout(room.Name) {
 		<div class="narrow">
 			<h1>{ room.Name }</h1>
 			<form class="panel stack" method="post" action={ templ.SafeURL("/rooms/" + room.ID + "/unlock") }>
@@ -151,10 +152,10 @@ templ RoomLocked(room models.Room, wrong bool) {
 }
 
 templ RoomPage(v RoomView) {
-	@Layout(v.Room.Name, v.Admin) {
+	@Layout(v.Room.Name) {
 		{{ perSlot, other := splitFiles(v.Files) }}
 		<div class="room-head">
-			if v.Admin {
+			if v.Manager {
 				<nav class="crumbs"><a href="/">Rooms</a></nav>
 			}
 			<h1>
@@ -181,7 +182,7 @@ templ RoomPage(v RoomView) {
 					}
 					<div class="sidebar-actions">
 						<a class="btn btn-quiet" href={ templ.SafeURL("/rooms/" + v.Room.ID + "/tracker") }>Multiworld tracker</a>
-						if v.Admin {
+						if v.Manager {
 							<a class="btn btn-quiet" href={ templ.SafeURL("/rooms/" + v.Room.ID + "/manage") }>Manage room</a>
 						}
 					</div>
@@ -240,7 +241,7 @@ templ RoomPage(v RoomView) {
 }
 
 templ RoomManage(v ManageView) {
-	@Layout("Manage "+v.Room.Name, true) {
+	@Layout("Manage " + v.Room.Name) {
 		<div class="room-head">
 			@roomCrumbs(v.Room)
 			<h1>Manage</h1>
@@ -316,8 +317,8 @@ templ RoomManage(v ManageView) {
 	}
 }
 
-templ ModulePage(room models.Room, admin bool, name, html string) {
-	@Layout(name+" · "+room.Name, admin) {
+templ ModulePage(room models.Room, name, html string) {
+	@Layout(name + " · " + room.Name) {
 		<div class="room-head">
 			@roomCrumbs(room)
 			<h1>{ name }</h1>

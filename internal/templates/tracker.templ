@@ -83,8 +83,8 @@ templ hintPlayer(roomID string, slot int, name string, self int) {
 	}
 }
 
-templ TrackerPage(room models.Room, admin bool, t tracker.Room) {
-	@Layout("Tracker · "+room.Name, admin) {
+templ TrackerPage(room models.Room, t tracker.Room) {
+	@Layout("Tracker · " + room.Name) {
 		<div class="tracker-page">
 			@trackerHead(room, "Multiworld tracker", templ.SafeURL("/rooms/"+room.ID), room.Name)
 			<section class="panel">
@@ -133,8 +133,8 @@ templ TrackerPage(room models.Room, admin bool, t tracker.Room) {
 	}
 }
 
-templ PlayerTrackerPage(room models.Room, admin bool, p tracker.Player) {
-	@Layout(p.Name+" · Tracker", admin) {
+templ PlayerTrackerPage(room models.Room, p tracker.Player) {
+	@Layout(p.Name + " · Tracker") {
 		<div class="tracker-page">
 			@trackerHead(room, p.Name+"'s tracker", templ.SafeURL("/rooms/"+room.ID+"/tracker"), "Multiworld tracker")
 			<p class="tracker-summary">{ p.Game } · { strconv.Itoa(p.Checked) }/{ strconv.Itoa(p.Total) } checks ({ p.Percent }%)</p>

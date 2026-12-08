@@ -12,7 +12,7 @@ tracker, and WASM modules on top (deathlink counter first).
 | Game server | Upstream `MultiServer.py`, one process per room, unmodified. |
 | Generation | Not handled. Owners upload an already generated `.zip` or `.archipelago`. |
 | Archipelago files | Read by `tools/ap-export`, a Python CLI printing JSON. Python stays out of the backend. |
-| Users | OIDC (Authelia) or local login. Users own rooms. |
+| Users | `ILOTS_AUTH` picks the login sources: `local` (accounts made with the `user` CLI), `oidc` (any OpenID Connect provider, Authelia here), or both. Users own rooms; admins see every room. |
 | Players | Anonymous. Room link plus one password, the same for the page and the game. |
 | Modules | WASM, trusted: whoever installs a module owns the consequences. No sanitizer, no CSP. |
 | Module HTML | Module routes return raw HTML, rendered inside a wrapper box in the room layout. |
@@ -114,15 +114,28 @@ ABI v1, JSON in, JSON out:
 - Turning a module on clears its kv for the room and replays the room's whole event log to it
   with `replay: true`; actions returned during a replay are dropped.
 
+### Accounts
+
+- `local`: `ilots-manager user add [--admin] <name>` on the host; there is no sign-up page.
+- `oidc`: code flow with PKCE, state and nonce. A subject seen for the first time gets a new
+  non-admin account named after `preferred_username` (then the email's local part), with a
+  `-2`, `-3`... suffix when taken. It is never matched to an existing account by name or email,
+  or the provider's users could take over local accounts. `user admin <name>` promotes it.
+- Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for 30 days.
+- Rooms made before accounts existed have no owner; the first account created takes them.
+- The owner and admins manage a room (manage page, console, modules, delete, spoiler) and
+  enter it without its password. To anyone else, its manage routes don't exist (404).
+
 ### Data model (SQLite)
 
 | Table | Columns |
 |---|---|
-| `users` | id, username, oidc_sub (nullable), password_hash (nullable), created_at |
-| `rooms` | id (slug), name, owner_id, password, server_password, host, port, state, created_at, last_activity |
+| `users` | id, username (unique, any case), oidc_sub (nullable), password_hash, admin, created_at |
+| `sessions` | token_hash, user_id, expires_at |
+| `rooms` | id (slug), name, owner_id, password, server_password, port, seed_name, ap_version, created_at |
 | `slots` | room_id, slot, name, game, type |
 | `events` | id, room_id, ts, type, payload (JSON) |
-| `room_modules` | room_id, module, enabled |
+| `room_modules` | room_id, module (a row means enabled) |
 | `module_kv` | module, room_id, key, value |
 
 `rooms.password` and `server_password` are stored in clear: MultiServer needs them as
@@ -157,4 +170,3 @@ them if the tracker matters more.
 - Port range on the FortiGate or one IPv6 per room. The runner takes `host` and `port` per
   room either way, so this can wait until deployment.
 - Where it runs: a new standard CT (`ct-archipelago`, ~1 GB) is the likely answer.
-- How local accounts are created: an admin CLI command, or invites.

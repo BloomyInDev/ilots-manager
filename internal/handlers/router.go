@@ -6,12 +6,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/bloomyindev/ilots-manager/internal/services/auth"
 )
 
 func (h *Handlers) Router(static fs.FS) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Recoverer)
 	r.Use(middleware.CleanPath, middleware.StripSlashes)
+	r.Use(h.Auth.Session)
 
 	// GET and HEAD only: http.FileServer ignores the method and would serve a body for any verb.
 	assets := http.StripPrefix("/static/", http.FileServerFS(static))
@@ -22,11 +25,13 @@ func (h *Handlers) Router(static fs.FS) http.Handler {
 	r.Get("/login", h.loginForm)
 	r.Post("/login", h.loginSubmit)
 	r.Post("/logout", h.logout)
+	r.Get("/auth/oidc", h.oidcStart)
+	r.Get(auth.CallbackPath, h.oidcCallback)
 
 	r.Mount("/rooms", h.RoomsRouter())
 
 	r.Group(func(r chi.Router) {
-		r.Use(h.Auth.RequireAdmin)
+		r.Use(h.Auth.RequireUser)
 		r.Get("/", h.home)
 	})
 	return r

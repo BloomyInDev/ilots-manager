@@ -1,19 +1,35 @@
 package templates
 
-templ Login(wrong bool) {
-	@Layout("Log in", false) {
+type LoginView struct {
+	Local bool
+	// OIDCLabel names the single sign-on button; empty when OIDC is off.
+	OIDCLabel string
+	Error     string
+}
+
+templ Login(v LoginView) {
+	@Layout("Log in") {
 		<div class="narrow">
 			<h1>Log in</h1>
-			<form class="panel stack" method="post" action="/login">
-				if wrong {
-					<p class="alert" role="alert">Wrong password.</p>
-				}
-				<div class="field">
-					<label for="password">Owner password</label>
-					<input type="password" id="password" name="password" required autofocus/>
-				</div>
-				<button class="btn" type="submit">Log in</button>
-			</form>
+			if v.Error != "" {
+				<p class="alert" role="alert">{ v.Error }</p>
+			}
+			if v.OIDCLabel != "" {
+				<a class="btn sso" href="/auth/oidc">{ v.OIDCLabel }</a>
+			}
+			if v.Local {
+				<form class="panel stack" method="post" action="/login">
+					<div class="field">
+						<label for="username">Username</label>
+						<input type="text" id="username" name="username" autocomplete="username" required autofocus/>
+					</div>
+					<div class="field">
+						<label for="password">Password</label>
+						<input type="password" id="password" name="password" autocomplete="current-password" required/>
+					</div>
+					<button class="btn" type="submit">Log in</button>
+				</form>
+			}
 		</div>
 	}
 }

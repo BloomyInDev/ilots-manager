@@ -30,9 +30,6 @@ import (
 // serve runs until SIGINT/SIGTERM/SIGQUIT, then stops every room so each one saves.
 // SIGQUIT is caught because Go's default for it looks like a crash under a container runtime.
 func serve(cfg config.Config) error {
-	if cfg.AdminPassword == "" {
-		return errors.New("ILOTS_ADMIN_PASSWORD is not set: nobody could log in to create a room")
-	}
 	if err := os.MkdirAll(cfg.RoomsDir(), 0o700); err != nil {
 		return err
 	}
@@ -42,9 +39,22 @@ func serve(cfg config.Config) error {
 	}
 	defer func() { _ = database.Close() }()
 
-	authSvc, err := auth.New(cfg.AdminPassword, cfg.SecureCookies)
+	authSvc, err := auth.New(database, cfg.SecureCookies)
 	if err != nil {
 		return err
+	}
+	var local *auth.Local
+	if cfg.AuthEnabled("local") {
+		local = &auth.Local{DB: database}
+		if users, err := database.Users(); err == nil && len(users) == 0 {
+			slog.Warn("no account yet: create one with `ilots-manager user add --admin <name>`")
+		}
+	}
+	var oidcLogin *auth.OIDC
+	if cfg.AuthEnabled("oidc") {
+		if oidcLogin, err = auth.NewOIDC(context.Background(), cfg.OIDC, database, cfg.SecureCookies); err != nil {
+			return err
+		}
 	}
 	run := &runner.Runner{Python: cfg.Python, Archipelago: cfg.Archipelago, BindHost: cfg.BindHost,
 		IdleShutdown: cfg.IdleShutdown, ReadyTimeout: 30 * time.Second}
@@ -87,6 +97,8 @@ func serve(cfg config.Config) error {
 		Feed:    &feed.Service{DB: database, Tracker: trackerSvc},
 		Modules: mods,
 		Auth:    authSvc,
+		Local:   local,
+		OIDC:    oidcLogin,
 		Config:  cfg,
 	}
 

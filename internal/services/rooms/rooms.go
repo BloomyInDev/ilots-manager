@@ -53,7 +53,7 @@ type File struct {
 }
 
 // Create takes ext from the uploaded name: MultiServer picks its reader from the extension.
-func (s *Service) Create(ctx context.Context, name, password, ext string, upload io.Reader) (models.Room, error) {
+func (s *Service) Create(ctx context.Context, ownerID int64, name, password, ext string, upload io.Reader) (models.Room, error) {
 	ext = strings.ToLower(ext)
 	if ext != ".zip" && ext != ".archipelago" {
 		return models.Room{}, ErrNotAMultiworld
@@ -67,14 +67,14 @@ func (s *Service) Create(ctx context.Context, name, password, ext string, upload
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return models.Room{}, err
 	}
-	room, err := s.create(ctx, id, name, password, filepath.Join(dir, "seed"+ext), upload)
+	room, err := s.create(ctx, id, ownerID, name, password, filepath.Join(dir, "seed"+ext), upload)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 	}
 	return room, err
 }
 
-func (s *Service) create(ctx context.Context, id, name, password, seed string, upload io.Reader) (models.Room, error) {
+func (s *Service) create(ctx context.Context, id string, ownerID int64, name, password, seed string, upload io.Reader) (models.Room, error) {
 	if err := writeFile(seed, upload); err != nil {
 		return models.Room{}, err
 	}
@@ -103,7 +103,7 @@ func (s *Service) create(ctx context.Context, id, name, password, seed string, u
 		return models.Room{}, err
 	}
 	room := models.Room{ID: id, Name: name, Password: password, ServerPassword: serverPassword, Port: port,
-		SeedName: md.SeedName, APVersion: md.VersionString(), CreatedAt: time.Now()}
+		SeedName: md.SeedName, APVersion: md.VersionString(), OwnerID: &ownerID, CreatedAt: time.Now()}
 	if err := s.DB.CreateRoom(room, slots); err != nil {
 		return models.Room{}, err
 	}
@@ -133,6 +133,8 @@ func (s *Service) Room(id string) (models.Room, []models.Slot, error) {
 }
 
 func (s *Service) List() ([]models.Room, error) { return s.DB.Rooms() }
+
+func (s *Service) OwnedBy(userID int64) ([]models.Room, error) { return s.DB.RoomsOwnedBy(userID) }
 
 func (s *Service) Running(id string) bool { return s.Runner.Running(id) }
 

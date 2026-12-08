@@ -843,3 +843,14 @@ tfoot td {
 .module-panel table + h2 {
 	margin-top: 1.5rem;
 }
+
+.whoami {
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+
+.btn.sso {
+	display: block;
+	margin-bottom: 1rem;
+	text-align: center;
+}

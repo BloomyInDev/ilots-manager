@@ -1,86 +1,103 @@
-// Package auth holds the owner's session and the per-room password cookies.
+// Package auth holds account sessions and the per-room password cookies. How a user proves who
+// they are lives in local.go (passwords) and oidc.go (an OpenID Connect provider).
 package auth
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
+	"log/slog"
 	"net/http"
-	"sync"
 	"time"
 
+	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
-const adminCookie = "session"
+const sessionCookie = "session"
+
+const sessionTTL = 30 * 24 * time.Hour
 
 type Service struct {
-	AdminPassword string
+	DB            *db.DB
 	SecureCookies bool
 
 	// key signs room cookies. Random per process: a restart asks players for the password again.
 	key []byte
-
-	mu       sync.Mutex
-	sessions map[string]time.Time
 }
 
-const sessionTTL = 7 * 24 * time.Hour
-
-func New(adminPassword string, secureCookies bool) (*Service, error) {
+func New(database *db.DB, secureCookies bool) (*Service, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	return &Service{AdminPassword: adminPassword, SecureCookies: secureCookies, key: key,
-		sessions: map[string]time.Time{}}, nil
+	return &Service{DB: database, SecureCookies: secureCookies, key: key}, nil
 }
 
-func (s *Service) Login(w http.ResponseWriter, password string) bool {
-	if subtle.ConstantTimeCompare([]byte(password), []byte(s.AdminPassword)) != 1 {
-		return false
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func randomToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
 	}
-	token := make([]byte, 32)
-	if _, err := rand.Read(token); err != nil {
-		return false
+	return hex.EncodeToString(b), nil
+}
+
+func (s *Service) StartSession(w http.ResponseWriter, user models.User) error {
+	token, err := randomToken()
+	if err != nil {
+		return err
 	}
-	value := hex.EncodeToString(token)
-	s.mu.Lock()
-	s.sessions[value] = time.Now().Add(sessionTTL)
-	s.mu.Unlock()
-	s.setCookie(w, adminCookie, value, "/", sessionTTL)
-	return true
+	if err := s.DB.CreateSession(hashToken(token), user.ID, time.Now().Add(sessionTTL)); err != nil {
+		return err
+	}
+	s.setCookie(w, sessionCookie, token, "/", sessionTTL)
+	return nil
 }
 
 func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(adminCookie); err == nil {
-		s.mu.Lock()
-		delete(s.sessions, c.Value)
-		s.mu.Unlock()
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		if err := s.DB.DeleteSession(hashToken(c.Value)); err != nil {
+			slog.Error("delete session", "err", err)
+		}
 	}
-	s.setCookie(w, adminCookie, "", "/", -1)
+	s.setCookie(w, sessionCookie, "", "/", -1)
 }
 
-func (s *Service) IsAdmin(r *http.Request) bool {
-	c, err := r.Cookie(adminCookie)
-	if err != nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	expires, ok := s.sessions[c.Value]
-	if !ok || time.Now().After(expires) {
-		delete(s.sessions, c.Value)
-		return false
-	}
-	return true
-}
+type userKey struct{}
 
-func (s *Service) RequireAdmin(next http.Handler) http.Handler {
+// Session puts the logged-in user, if any, in the request context for UserFrom.
+func (s *Service) Session(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.IsAdmin(r) {
+		if c, err := r.Cookie(sessionCookie); err == nil {
+			u, err := s.DB.SessionUser(hashToken(c.Value))
+			switch {
+			case err == nil:
+				r = r.WithContext(context.WithValue(r.Context(), userKey{}, u))
+			case !errors.Is(err, db.ErrNotFound):
+				slog.Error("load session", "err", err)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func UserFrom(ctx context.Context) (models.User, bool) {
+	u, ok := ctx.Value(userKey{}).(models.User)
+	return u, ok
+}
+
+func (s *Service) RequireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := UserFrom(r.Context()); !ok {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
@@ -88,9 +105,16 @@ func (s *Service) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
-// CanEnter: the owner, anyone for a room without a password, or a cookie proving the current one.
+// CanManage: the room's owner, or an admin.
+func (s *Service) CanManage(r *http.Request, room models.Room) bool {
+	u, ok := UserFrom(r.Context())
+	return ok && (u.Admin || (room.OwnerID != nil && *room.OwnerID == u.ID))
+}
+
+// CanEnter: whoever can manage the room, anyone for a room without a password, or a cookie
+// proving the current one.
 func (s *Service) CanEnter(r *http.Request, room models.Room) bool {
-	if room.Password == "" || s.IsAdmin(r) {
+	if room.Password == "" || s.CanManage(r, room) {
 		return true
 	}
 	c, err := r.Cookie(roomCookie(room.ID))

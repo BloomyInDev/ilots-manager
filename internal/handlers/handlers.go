@@ -20,7 +20,10 @@ type Handlers struct {
 	Feed    *feed.Service
 	Modules *modules.Host
 	Auth    *auth.Service
-	Config  config.Config
+	// Local and OIDC are nil when ILOTS_AUTH leaves them out.
+	Local  *auth.Local
+	OIDC   *auth.OIDC
+	Config config.Config
 }
 
 func render(w http.ResponseWriter, r *http.Request, status int, c templ.Component) {

@@ -9,10 +9,12 @@ import (
 type RoomRow struct {
 	Room    models.Room
 	Running bool
+	// Owner is shown to admins, who see every room.
+	Owner string
 }
 
-templ RoomList(rooms []RoomRow) {
-	@Layout("Rooms", true) {
+templ RoomList(rooms []RoomRow, showOwner bool) {
+	@Layout("Rooms") {
 		<div class="page-head">
 			<h1>Rooms</h1>
 			if len(rooms) > 0 {
@@ -28,12 +30,23 @@ templ RoomList(rooms []RoomRow) {
 			<div class="table-wrap">
 				<table>
 					<thead>
-						<tr><th>Name</th><th>Port</th><th>Status</th><th>Created</th></tr>
+						<tr>
+							<th>Name</th>
+							if showOwner {
+								<th>Owner</th>
+							}
+							<th>Port</th>
+							<th>Status</th>
+							<th>Created</th>
+						</tr>
 					</thead>
 					<tbody>
 						for _, row := range rooms {
 							<tr>
 								<td><a href={ templ.SafeURL("/rooms/" + row.Room.ID) }>{ row.Room.Name }</a></td>
+								if showOwner {
+									<td>{ row.Owner }</td>
+								}
 								<td>{ strconv.Itoa(row.Room.Port) }</td>
 								<td>
 									@statusTag(row.Running)
@@ -49,7 +62,7 @@ templ RoomList(rooms []RoomRow) {
 }
 
 templ NewRoom(uploadError string) {
-	@Layout("New room", true) {
+	@Layout("New room") {
 		<div class="narrow">
 			<nav class="crumbs"><a href="/">Rooms</a></nav>
 			<h1>New room</h1>

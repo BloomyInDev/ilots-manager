@@ -18,6 +18,7 @@ import (
 
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/auth"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
@@ -36,37 +37,74 @@ const maxUpload = 64 << 20
 
 func (h *Handlers) RoomsRouter() chi.Router {
 	r := chi.NewRouter()
-	r.With(h.Auth.RequireAdmin).Post("/", h.createRoom)
-	r.With(h.Auth.RequireAdmin).Get("/new", h.newRoomForm)
+	r.With(h.Auth.RequireUser).Post("/", h.createRoom)
+	r.With(h.Auth.RequireUser).Get("/new", h.newRoomForm)
 	r.Get("/{id}", h.roomPage)
-	r.With(h.Auth.RequireAdmin).Get("/{id}/manage", h.manageRoom)
+	r.With(h.requireManager).Get("/{id}/manage", h.manageRoom)
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Get("/{id}/status.json", h.roomStatus)
 	r.Get("/{id}/events", h.roomEvents)
-	r.With(h.Auth.RequireAdmin).Get("/{id}/console", h.consoleLog)
-	r.With(h.Auth.RequireAdmin).Post("/{id}/console", h.consoleCommand)
+	r.With(h.requireManager).Get("/{id}/console", h.consoleLog)
+	r.With(h.requireManager).Post("/{id}/console", h.consoleCommand)
 	r.Get("/{id}/tracker", h.roomTracker)
 	r.Get("/{id}/tracker/{slot}", h.playerTracker)
 	r.Get("/{id}/files/{name}", h.roomFile)
-	r.With(h.Auth.RequireAdmin).Post("/{id}/modules/{module}", h.toggleModule)
+	r.With(h.requireManager).Post("/{id}/modules/{module}", h.toggleModule)
 	r.Get("/{id}/m/{module}", h.moduleRoute)
 	r.Get("/{id}/m/{module}/*", h.moduleRoute)
 	r.Post("/{id}/m/{module}/*", h.moduleRoute)
-	r.With(h.Auth.RequireAdmin).Post("/{id}/delete", h.deleteRoom)
+	r.With(h.requireManager).Post("/{id}/delete", h.deleteRoom)
 	return r
 }
 
+// requireManager lets through the room's owner and admins; to anyone else the room doesn't exist.
+func (h *Handlers) requireManager(next http.Handler) http.Handler {
+	return h.Auth.RequireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		room, _, ok := h.loadRoom(w, r)
+		if !ok {
+			return
+		}
+		if !h.Auth.CanManage(r, room) {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
+// home lists the user's rooms; an admin sees every room, with its owner.
 func (h *Handlers) home(w http.ResponseWriter, r *http.Request) {
-	list, err := h.Rooms.List()
+	u, _ := auth.UserFrom(r.Context())
+	var list []models.Room
+	var err error
+	if u.Admin {
+		list, err = h.Rooms.List()
+	} else {
+		list, err = h.Rooms.OwnedBy(u.ID)
+	}
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
+	owners := map[int64]string{}
+	if u.Admin {
+		users, err := h.Rooms.DB.Users()
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		for _, o := range users {
+			owners[o.ID] = o.Username
+		}
+	}
 	rows := make([]templates.RoomRow, len(list))
 	for i, room := range list {
 		rows[i] = templates.RoomRow{Room: room, Running: h.Rooms.Running(room.ID)}
+		if room.OwnerID != nil {
+			rows[i].Owner = owners[*room.OwnerID]
+		}
 	}
-	render(w, r, http.StatusOK, templates.RoomList(rows))
+	render(w, r, http.StatusOK, templates.RoomList(rows, u.Admin))
 }
 
 func (h *Handlers) newRoomForm(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +129,8 @@ func (h *Handlers) createRoom(w http.ResponseWriter, r *http.Request) {
 		h.refuseUpload(w, r, http.StatusBadRequest, "Give the room a name.")
 		return
 	}
-	room, err := h.Rooms.Create(r.Context(), name, r.FormValue("password"), filepath.Ext(header.Filename), file)
+	u, _ := auth.UserFrom(r.Context())
+	room, err := h.Rooms.Create(r.Context(), u.ID, name, r.FormValue("password"), filepath.Ext(header.Filename), file)
 	switch {
 	case errors.Is(err, rooms.ErrNotAMultiworld):
 		slog.Info("upload refused", "file", header.Filename, "err", err)
@@ -132,7 +171,7 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := templates.RoomView{Room: room, Slots: slots, Admin: h.Auth.IsAdmin(r),
+	view := templates.RoomView{Room: room, Slots: slots, Manager: h.Auth.CanManage(r, room),
 		Address: net.JoinHostPort(h.Config.PublicHost, strconv.Itoa(room.Port))}
 	// Opening the page is what wakes a sleeping room, as on archipelago.gg.
 	if err := h.Rooms.Wake(r.Context(), room); err != nil {
@@ -222,7 +261,7 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	render(w, r, resp.Status, templates.ModulePage(room, h.Auth.IsAdmin(r), m.Name, resp.HTML))
+	render(w, r, resp.Status, templates.ModulePage(room, m.Name, resp.HTML))
 }
 
 // roomEvents gives the feed's polling the lines after ?after=, as list items.
@@ -312,7 +351,7 @@ func (h *Handlers) roomTracker(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	render(w, r, http.StatusOK, templates.TrackerPage(room, h.Auth.IsAdmin(r), t))
+	render(w, r, http.StatusOK, templates.TrackerPage(room, t))
 }
 
 func (h *Handlers) playerTracker(w http.ResponseWriter, r *http.Request) {
@@ -334,7 +373,7 @@ func (h *Handlers) playerTracker(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	render(w, r, http.StatusOK, templates.PlayerTrackerPage(room, h.Auth.IsAdmin(r), p))
+	render(w, r, http.StatusOK, templates.PlayerTrackerPage(room, p))
 }
 
 func (h *Handlers) unlockRoom(w http.ResponseWriter, r *http.Request) {
@@ -359,7 +398,7 @@ func (h *Handlers) roomFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	rc, err := h.Rooms.OpenFile(room.ID, name, h.Auth.IsAdmin(r))
+	rc, err := h.Rooms.OpenFile(room.ID, name, h.Auth.CanManage(r, room))
 	if errors.Is(err, rooms.ErrNoSuchFile) {
 		http.NotFound(w, r)
 		return

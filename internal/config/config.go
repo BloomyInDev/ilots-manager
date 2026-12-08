@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,8 +15,9 @@ import (
 type Config struct {
 	Addr    string
 	DataDir string
-	// AdminPassword guards the owner side until accounts exist (M2). Empty refuses to serve.
-	AdminPassword string
+	// Auth lists the enabled login sources: "local" (accounts made with the user CLI), "oidc".
+	Auth []string
+	OIDC OIDC
 	// PublicHost is what players type in their client; BindHost is what MultiServer listens on.
 	PublicHost string
 	BindHost   string
@@ -31,6 +33,19 @@ type Config struct {
 	// Modules is the folder whose *.wasm files are loaded at startup.
 	Modules string
 }
+
+// OIDC is a generic OpenID Connect provider such as Authelia.
+type OIDC struct {
+	Issuer       string
+	ClientID     string
+	ClientSecret string
+	// Label names the provider on the login button.
+	Label string
+	// PublicURL is the site's own address, which the provider redirects back to.
+	PublicURL string
+}
+
+func (c Config) AuthEnabled(source string) bool { return slices.Contains(c.Auth, source) }
 
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
 
@@ -62,9 +77,16 @@ type loader struct {
 func (l *loader) load() Config {
 	minPort, maxPort := l.portRange("ILOTS_PORTS", 38281, 38380)
 	return Config{
-		Addr:          l.env("ILOTS_ADDR", ":8080"),
-		DataDir:       l.env("ILOTS_DATA", "data"),
-		AdminPassword: l.secret("ILOTS_ADMIN_PASSWORD"),
+		Addr:    l.env("ILOTS_ADDR", ":8080"),
+		DataDir: l.env("ILOTS_DATA", "data"),
+		Auth:    l.list("ILOTS_AUTH", []string{"local"}, []string{"local", "oidc"}),
+		OIDC: OIDC{
+			Issuer:       l.env("ILOTS_OIDC_ISSUER", ""),
+			ClientID:     l.env("ILOTS_OIDC_CLIENT_ID", ""),
+			ClientSecret: l.secret("ILOTS_OIDC_CLIENT_SECRET"),
+			Label:        l.env("ILOTS_OIDC_LABEL", "Single sign-on"),
+			PublicURL:    strings.TrimSuffix(l.env("ILOTS_PUBLIC_URL", "http://localhost:8080"), "/"),
+		},
 		PublicHost:    l.env("ILOTS_PUBLIC_HOST", "localhost"),
 		BindHost:      l.env("ILOTS_BIND_HOST", "0.0.0.0"),
 		PortMin:       minPort,
@@ -84,6 +106,23 @@ func (l *loader) env(key, fallback string) string {
 	}
 	l.note(key, v)
 	return v
+}
+
+// list reads a comma-separated subset of allowed; anything else falls back whole.
+func (l *loader) list(key string, fallback, allowed []string) []string {
+	raw := l.env(key, strings.Join(fallback, ","))
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		item = strings.TrimSpace(item)
+		if !slices.Contains(allowed, item) {
+			l.warn(key, raw, strings.Join(fallback, ","))
+			return fallback
+		}
+		if !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func (l *loader) secret(key string) string {
