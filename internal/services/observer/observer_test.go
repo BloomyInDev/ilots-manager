@@ -183,3 +183,18 @@ func TestObserverRefusedWithWrongPassword(t *testing.T) {
 func itoa(n int) string { return strconv.Itoa(n) }
 
 func isRefused(err error) bool { return errors.Is(err, errRefused) }
+
+func TestGapReportedOnceBack(t *testing.T) {
+	var got []string
+	w := &watch{record: func(typ string, payload []byte) { got = append(got, typ+" "+string(payload)) }}
+	w.reportGap()
+	if len(got) != 0 {
+		t.Fatalf("a first connection reported a gap: %v", got)
+	}
+	w.lost = time.Now().Add(-90 * time.Second)
+	w.reportGap()
+	w.reportGap()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "ObserverGap ") || !strings.Contains(got[0], "for 1m30s") {
+		t.Errorf("recorded = %v", got)
+	}
+}

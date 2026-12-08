@@ -78,6 +78,10 @@ Connects to its room like a tracker client:
 - Limit: events that happen while the observer is down are lost. The save file restores
   the *state* (checks, received items, hints), not the history.
 - Side effect: players see "<slot> is tracking" in chat when it joins.
+- The server logs three events of its own, shaped like a `PrintJSON` with one text part:
+  `RoomWake` once a started room accepts connections, `RoomSleep` when a room that did stops,
+  and `ObserverGap` when the observer gets back into its room after losing it, with `from` and
+  `to` (Unix ms) bounding what went unrecorded.
 - Presence stays in memory (who is online from `Join`/`Part`, goal from `SetNotify` on
   `_read_client_status_*`) and feeds the room page's dots.
 - Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,

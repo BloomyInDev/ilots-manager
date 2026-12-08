@@ -55,6 +55,8 @@ type watch struct {
 	// tags, so "online" means at least one client of any kind is on that slot.
 	clients map[int]int
 	status  map[int]int
+	// lost is when the connection dropped, zero while connected.
+	lost time.Time
 }
 
 func (o *Observer) Watch(room Room) {
@@ -137,6 +139,9 @@ func (o *Observer) run(ctx context.Context, w *watch, room Room) {
 		slog.Warn("observer lost its room, reconnecting", "room", room.ID, "err", err)
 		w.mu.Lock()
 		clear(w.clients)
+		if w.lost.IsZero() {
+			w.lost = time.Now()
+		}
 		w.mu.Unlock()
 		select {
 		case <-ctx.Done():
@@ -200,6 +205,7 @@ func (w *watch) session(ctx context.Context, room Room) error {
 				return fmt.Errorf("%w: %v", errRefused, p.Errors)
 			case "Connected":
 				team, self = p.Team, p.Slot
+				w.reportGap()
 				keys := statusKeys(team, p.Slots)
 				for _, cmd := range []string{"Get", "SetNotify"} {
 					if err := wsjson.Write(ctx, c, []any{map[string]any{"cmd": cmd, "keys": keys}}); err != nil {
@@ -238,6 +244,23 @@ func (w *watch) session(ctx context.Context, room Room) error {
 			}
 		}
 	}
+}
+
+// reportGap logs, once back in the room, how long events went unrecorded.
+func (w *watch) reportGap() {
+	w.mu.Lock()
+	lost := w.lost
+	w.lost = time.Time{}
+	w.mu.Unlock()
+	if lost.IsZero() {
+		return
+	}
+	now := time.Now()
+	text := fmt.Sprintf("The tracker lost the room for %s: what happened meanwhile is not in this feed.",
+		now.Sub(lost).Round(time.Second))
+	payload, _ := json.Marshal(map[string]any{"data": []map[string]string{{"text": text}},
+		"from": lost.UnixMilli(), "to": now.UnixMilli()})
+	w.record("ObserverGap", payload)
 }
 
 func statusKeys(team int, slots map[string]json.RawMessage) []string {

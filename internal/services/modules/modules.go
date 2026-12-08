@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	extism "github.com/extism/go-sdk"
@@ -27,6 +28,8 @@ import (
 const replayPage = 500
 
 var ErrNoSuchModule = errors.New("no such module")
+
+var errClosed = errors.New("modules are shut down")
 
 type Manifest struct {
 	Name    string   `json:"name"`
@@ -59,6 +62,8 @@ type Host struct {
 	Describe func(ctx context.Context, ev models.Event) ([]Part, error)
 
 	modules []*Module
+	// closed stops Dispatch once Close has run: rooms still log their sleep during shutdown.
+	closed atomic.Bool
 }
 
 // Room is what a module is told about the room it runs for.
@@ -167,8 +172,14 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 }
 
 func (h *Host) Close(ctx context.Context) {
+	h.closed.Store(true)
 	for _, m := range h.modules {
-		_ = m.compiled.Close(ctx)
+		m.mu.Lock()
+		if m.compiled != nil {
+			_ = m.compiled.Close(ctx)
+			m.compiled = nil
+		}
+		m.mu.Unlock()
 	}
 }
 
@@ -194,6 +205,9 @@ func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.compiled == nil {
+		return nil, errClosed
+	}
 	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID})
 	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
 	if err != nil {
@@ -280,6 +294,9 @@ type action struct {
 
 // Dispatch hands one new event to every module the room enabled that asked for its type.
 func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) {
+	if h.closed.Load() {
+		return
+	}
 	enabled, err := h.DB.EnabledModules(room.ID)
 	if err != nil {
 		slog.Error("modules of room", "room", room.ID, "err", err)

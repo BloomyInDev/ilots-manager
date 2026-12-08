@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -39,8 +40,11 @@ type Runner struct {
 	IdleShutdown time.Duration
 	// ReadyTimeout bounds how long Ensure waits for the port to accept connections.
 	ReadyTimeout time.Duration
-	// OnExit runs after a room's process is gone, whatever stopped it.
-	OnExit func(id string)
+	// OnReady runs once a room just started accepts connections.
+	OnReady func(id string)
+	// OnExit runs after a room's process is gone, whatever stopped it; ready says whether it ever
+	// accepted connections.
+	OnExit func(id string, ready bool)
 
 	mu    sync.Mutex
 	procs map[string]*proc
@@ -52,8 +56,9 @@ type proc struct {
 	stdin io.WriteCloser
 	done  chan struct{}
 	// gone closes once reap has forgotten the process and run OnExit.
-	gone chan struct{}
-	err  error
+	gone  chan struct{}
+	err   error
+	ready atomic.Bool
 }
 
 var ErrExited = errors.New("server exited before accepting connections")
@@ -72,7 +77,14 @@ func (r *Runner) Ensure(ctx context.Context, room Room) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return p.port, r.waitReady(ctx, p)
+	if err := r.waitReady(ctx, p); err != nil {
+		return 0, err
+	}
+	// Swap: of the callers waiting on one start, only the first reports it.
+	if !p.ready.Swap(true) && r.OnReady != nil {
+		r.OnReady(room.ID)
+	}
+	return p.port, nil
 }
 
 // Port is the running room's private port.
@@ -172,7 +184,7 @@ func (r *Runner) reap(id string, p *proc) {
 	r.mu.Unlock()
 	slog.Info("room stopped", "room", id, "exit", p.err)
 	if r.OnExit != nil {
-		r.OnExit(id)
+		r.OnExit(id, p.ready.Load())
 	}
 	close(p.gone)
 }

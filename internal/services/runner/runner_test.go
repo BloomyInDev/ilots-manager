@@ -40,7 +40,14 @@ func TestEnsureStartsAndStopSaves(t *testing.T) {
 	room := Room{ID: "test", Password: "pw", ServerPassword: "admin",
 		Seed: copySeed(t, dir), LogFile: filepath.Join(dir, "server.log")}
 	exited := make(chan string, 1)
-	r.OnExit = func(id string) { exited <- id }
+	r.OnExit = func(id string, ready bool) {
+		if !ready {
+			t.Error("OnExit says the room never got ready")
+		}
+		exited <- id
+	}
+	readies := 0
+	r.OnReady = func(string) { readies++ }
 
 	port, err := r.Ensure(context.Background(), room)
 	if err != nil {
@@ -52,6 +59,9 @@ func TestEnsureStartsAndStopSaves(t *testing.T) {
 	}
 	if again, err := r.Ensure(context.Background(), room); err != nil || again != port {
 		t.Fatalf("second ensure on a running room: %v", err)
+	}
+	if readies != 1 {
+		t.Errorf("OnReady ran %d times for one start", readies)
 	}
 
 	r.Stop("test", 10*time.Second)

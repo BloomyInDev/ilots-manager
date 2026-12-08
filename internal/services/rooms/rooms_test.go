@@ -41,7 +41,7 @@ func testService(t *testing.T) *Service {
 		{Type: config.PortPool, Name: "vps", PublicHost: "vps.test", Ports: []int{41000}, Lease: config.LeaseWake},
 	}}
 	run := &runner.Runner{Python: python, Archipelago: archipelago, IdleShutdown: time.Hour,
-		ReadyTimeout: 30 * time.Second, OnExit: func(id string) { _ = eps.Release(id) }}
+		ReadyTimeout: 30 * time.Second, OnExit: func(id string, _ bool) { _ = eps.Release(id) }}
 	t.Cleanup(func() { run.StopAll(10 * time.Second) })
 	obs := &observer.Observer{Alive: run.Running, Retry: time.Second}
 	t.Cleanup(obs.Close)

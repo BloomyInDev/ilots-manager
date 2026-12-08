@@ -788,6 +788,12 @@ tfoot td {
 	font-style: italic;
 }
 
+.feed li[data-type="RoomWake"] .feed-text,
+.feed li[data-type="RoomSleep"] .feed-text,
+.feed li[data-type="ObserverGap"] .feed-text {
+	color: var(--muted);
+}
+
 .console-log {
 	margin: 0.75rem 0;
 	padding: 0.75rem;

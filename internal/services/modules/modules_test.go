@@ -230,3 +230,15 @@ func TestEnableDefaults(t *testing.T) {
 		t.Errorf("enabled = %v, err %v", enabled, err)
 	}
 }
+
+func TestNothingRunsAfterClose(t *testing.T) {
+	h, database, room, lines := setupProbe(t, map[string]string{"say": "1"})
+	h.Close(context.Background())
+	h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
+	if len(*lines) != 0 {
+		t.Errorf("a closed host still dispatched: %v", *lines)
+	}
+	if _, _, err := h.Route(context.Background(), room, "probe", Request{Path: "/"}); !errors.Is(err, errClosed) {
+		t.Errorf("route after close: err = %v", err)
+	}
+}

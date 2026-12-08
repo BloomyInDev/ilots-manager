@@ -92,7 +92,7 @@ func TestProxy(t *testing.T) {
 			Lease: config.LeasePermanent},
 	}}
 	run := &runner.Runner{Python: python, Archipelago: "../../../third_party/archipelago", IdleShutdown: time.Hour,
-		ReadyTimeout: 30 * time.Second, OnExit: func(id string) { _ = eps.Release(id) }}
+		ReadyTimeout: 30 * time.Second, OnExit: func(id string, _ bool) { _ = eps.Release(id) }}
 	t.Cleanup(func() { run.StopAll(10 * time.Second) })
 	rooms := &fakeRooms{room: room, run: run, eps: eps, seed: seed}
 	p := &Proxy{Rooms: rooms, Entrypoints: eps, PublicURL: "https://ilots.test", WakeTimeout: 30 * time.Second}

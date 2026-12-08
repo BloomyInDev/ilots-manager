@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,12 +65,7 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	run := &runner.Runner{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago,
-		IdleShutdown: cfg.Rooms.IdleShutdown, ReadyTimeout: cfg.Rooms.StartTimeout,
-		OnExit: func(id string) {
-			if err := eps.Release(id); err != nil {
-				slog.Error("release room addresses", "room", id, "err", err)
-			}
-		}}
+		IdleShutdown: cfg.Rooms.IdleShutdown, ReadyTimeout: cfg.Rooms.StartTimeout}
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
 	mods := &modules.Host{DB: database, Say: run.Command, Timeout: cfg.Modules.Timeout,
@@ -78,21 +74,30 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	defer mods.Close(context.Background())
-	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second,
-		Record: func(roomID, typ string, payload []byte) {
-			ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}
-			var err error
-			if ev.ID, err = database.AddEvent(ev); err != nil {
-				slog.Error("record event", "room", roomID, "type", typ, "err", err)
-				return
-			}
-			room, err := database.Room(roomID)
-			if err != nil {
-				slog.Error("record event", "room", roomID, "err", err)
-				return
-			}
-			mods.Dispatch(context.Background(), room, ev)
-		}}
+	record := func(roomID, typ string, payload []byte) {
+		ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}
+		var err error
+		if ev.ID, err = database.AddEvent(ev); err != nil {
+			slog.Error("record event", "room", roomID, "type", typ, "err", err)
+			return
+		}
+		room, err := database.Room(roomID)
+		if err != nil {
+			slog.Error("record event", "room", roomID, "err", err)
+			return
+		}
+		mods.Dispatch(context.Background(), room, ev)
+	}
+	run.OnReady = func(id string) { record(id, "RoomWake", lifecycle("The room woke up.")) }
+	run.OnExit = func(id string, ready bool) {
+		if err := eps.Release(id); err != nil {
+			slog.Error("release room addresses", "room", id, "err", err)
+		}
+		if ready {
+			record(id, "RoomSleep", lifecycle("The room went to sleep."))
+		}
+	}
+	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record}
 	defer obs.Close()
 
 	static, err := fs.Sub(assets.Static, "static")
@@ -157,4 +162,11 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	return nil
+}
+
+// lifecycle is the payload of an event the server logs itself, shaped like a PrintJSON so the feed
+// prints it as is.
+func lifecycle(text string) []byte {
+	payload, _ := json.Marshal(map[string]any{"data": []map[string]string{{"text": text}}})
+	return payload
 }
