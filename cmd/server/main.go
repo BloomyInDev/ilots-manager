@@ -25,6 +25,11 @@ func main() {
 				Action: func(ctx context.Context, _ *cli.Command) error { return serve(cfg) },
 			},
 			{
+				Name:     "user",
+				Usage:    "manage accounts",
+				Commands: []*cli.Command{userAdd(cfg), userList(cfg), userPasswd(cfg), userAdmin(cfg), userDelete(cfg)},
+			},
+			{
 				Name:  "config",
 				Usage: "inspect the configuration",
 				Commands: []*cli.Command{

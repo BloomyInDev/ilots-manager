@@ -41,7 +41,7 @@ make generate # templ -> *_templ.go; gitignored, so a fresh checkout needs it fi
 make build    # generate + CGO_ENABLED=0 go build -> bin/ilots-manager
 make run      # build + run
 make modules  # modules/<name>/ -> modules/<name>.wasm (plain Go, wasip1); run and dev build them first
-make dev      # go tool air on 127.0.0.1:8080, data in .dev/, owner password "dev"; ILOTS_* env overrides
+make dev      # go tool air on 127.0.0.1:8080, data in .dev/, admin account dev/dev; ILOTS_* env overrides
 make dev-room # upload a demo 4-player room to the running make dev (generates the seed once)
 make test     # go test ./...
 make lint     # golangci-lint run, gofmt included
@@ -59,6 +59,8 @@ release needs it.
 CLI subcommands on the binary itself, `serve` being the default:
 ```
 config print   # every ILOTS_* variable and what it resolved to
+user add [--admin] [--exist-ok] <name>   # local account; password from the terminal or stdin
+user list | passwd <name> | admin [--revoke] <name> | delete <name>
 ```
 One action per file in `cmd/server/`.
 

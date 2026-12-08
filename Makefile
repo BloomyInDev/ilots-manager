@@ -13,7 +13,8 @@ AP_VENV := third_party/.venv
 
 # make dev keeps its database, rooms and demo seed here, apart from make run's data/.
 DEV_DIR := .dev
-DEV_PASSWORD := $(or $(ILOTS_ADMIN_PASSWORD),dev)
+DEV_USER := dev
+DEV_PASSWORD := dev
 DEV_URL ?= http://127.0.0.1:8080
 DEV_SEED := $(DEV_DIR)/seed.zip
 
@@ -38,19 +39,21 @@ run: build modules
 	./$(BIN)
 
 ## dev: run the server under air, rebuilt and restarted on every change (css included).
-## Data in .dev/data, owner password "dev", plain-http cookies, localhost only;
-## any ILOTS_* you export wins.
-dev: export ILOTS_ADMIN_PASSWORD := $(DEV_PASSWORD)
+## Data in .dev/data, admin account dev/dev (created on first run), plain-http cookies,
+## localhost only; any ILOTS_* you export wins.
 dev: export ILOTS_DATA ?= $(DEV_DIR)/data
+dev: export ILOTS_AUTH ?= local
 dev: export ILOTS_SECURE_COOKIES ?= false
 dev: export ILOTS_ADDR ?= 127.0.0.1:8080
-dev: modules
+dev: generate modules
+	printf '%s\n' $(DEV_PASSWORD) | go run $(PKG) user add --admin --exist-ok $(DEV_USER)
 	go tool air
 
 ## dev-room: upload a demo room (4 players, no ROM needed) to the running make dev.
 ## Set DEV_URL if the server is not on 127.0.0.1:8080.
 dev-room: $(DEV_SEED)
-	curl -fsS -c $(DEV_DIR)/cookies --form-string password=$(DEV_PASSWORD) -o /dev/null $(DEV_URL)/login
+	curl -fsS -c $(DEV_DIR)/cookies --form-string username=$(DEV_USER) --form-string password=$(DEV_PASSWORD) \
+		-o /dev/null $(DEV_URL)/login
 	curl -fsS -b $(DEV_DIR)/cookies --form-string "name=Demo room" -F seed=@$(DEV_SEED) \
 		-o /dev/null -w 'Room: %{redirect_url}\n' $(DEV_URL)/rooms
 	rm -f $(DEV_DIR)/cookies
