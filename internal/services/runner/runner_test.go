@@ -83,3 +83,31 @@ func TestEnsureReportsAnEarlyExit(t *testing.T) {
 		t.Fatal("want an error for a missing seed")
 	}
 }
+
+func TestCommandSaves(t *testing.T) {
+	r := testRunner(t)
+	dir := t.TempDir()
+	room := Room{ID: "cmd", Port: freePort(t), ServerPassword: "admin",
+		Seed: copySeed(t, dir), LogFile: filepath.Join(dir, "server.log")}
+	if err := r.Ensure(context.Background(), room); err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop(room.ID, 10*time.Second)
+
+	if !r.Command(room.ID, "/save") {
+		t.Fatal("Command on a running room returned false")
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(room.SaveFile()); err == nil {
+			return
+		}
+	}
+	log, _ := os.ReadFile(room.LogFile)
+	t.Fatalf("no save file after /save\n%s", log)
+}
+
+func TestCommandOnAsleepRoom(t *testing.T) {
+	if (&Runner{}).Command("nope", "/save") {
+		t.Fatal("Command on an asleep room returned true")
+	}
+}

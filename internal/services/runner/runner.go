@@ -174,6 +174,18 @@ func (r *Runner) waitReady(ctx context.Context, p *proc, port int) error {
 	}
 }
 
+// Command types one line on a running room's console; false when the room is asleep.
+func (r *Runner) Command(id, line string) bool {
+	r.mu.Lock()
+	p, ok := r.procs[id]
+	r.mu.Unlock()
+	if !ok {
+		return false
+	}
+	_, err := io.WriteString(p.stdin, line+"\n")
+	return err == nil
+}
+
 // Stop asks the room to save and exit (MultiServer handles SIGTERM that way), then kills it after grace.
 func (r *Runner) Stop(id string, grace time.Duration) {
 	r.mu.Lock()

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,8 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 )
+
+const multidataFile = "multidata.json"
 
 var (
 	ErrNotAMultiworld = errors.New("not a generated Archipelago multiworld")
@@ -80,6 +83,10 @@ func (s *Service) create(ctx context.Context, id, name, password, seed string, u
 	}
 	serverPassword, err := randomString(16)
 	if err != nil {
+		return models.Room{}, err
+	}
+
+	if err := writeJSON(filepath.Join(filepath.Dir(seed), multidataFile), md); err != nil {
 		return models.Room{}, err
 	}
 
@@ -145,6 +152,32 @@ func (s *Service) Wake(ctx context.Context, room models.Room) error {
 	s.Observer.Watch(observer.Room{ID: room.ID, Port: room.Port, Password: room.Password, SlotName: slots[0].Name})
 	return nil
 }
+
+// Multidata is kept next to the seed at upload; rooms from before that get it on first use.
+func (s *Service) Multidata(ctx context.Context, id string) (apexport.Multidata, error) {
+	var md apexport.Multidata
+	path := filepath.Join(s.roomDir(id), multidataFile)
+	data, err := os.ReadFile(path)
+	if err == nil {
+		return md, json.Unmarshal(data, &md)
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return md, err
+	}
+	seed, err := s.seedPath(id)
+	if err != nil {
+		return md, err
+	}
+	if md, err = s.Exporter.Multidata(ctx, seed); err != nil {
+		return md, err
+	}
+	return md, writeJSON(path, md)
+}
+
+func (s *Service) SavePath(id string) string { return filepath.Join(s.roomDir(id), "seed.apsave") }
+
+// RequestSave asks a running room to write its save now; false when it sleeps.
+func (s *Service) RequestSave(id string) bool { return s.Runner.Command(id, "/save") }
 
 // PlayerStates is nil while the room sleeps: nobody can be online then.
 func (s *Service) PlayerStates(id string) map[int]observer.State { return s.Observer.States(id) }
@@ -250,6 +283,14 @@ type readCloser struct {
 }
 
 func (r readCloser) Close() error { return errors.Join(r.ReadCloser.Close(), r.zip.Close()) }
+
+func writeJSON(path string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
 
 func writeFile(path string, src io.Reader) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
