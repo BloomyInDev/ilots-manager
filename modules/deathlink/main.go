@@ -12,13 +12,9 @@ import (
 	"time"
 
 	"github.com/extism/go-pdk"
+
+	"github.com/bloomyindev/ilots-manager/modules/sdk"
 )
-
-//go:wasmimport extism:host/user kv_get
-func kvGet(key uint64) uint64
-
-//go:wasmimport extism:host/user kv_set
-func kvSet(key, value uint64)
 
 // historySize caps the stored deaths; the counts keep growing past it.
 const historySize = 500
@@ -35,13 +31,9 @@ type state struct {
 }
 
 func load() state {
-	st := state{Counts: map[string]int{}}
-	key := pdk.AllocateString("state")
-	defer key.Free()
-	if off := kvGet(key.Offset()); off != 0 {
-		mem := pdk.FindMemory(off)
-		_ = json.Unmarshal(mem.ReadBytes(), &st)
-		mem.Free()
+	var st state
+	if data := sdk.KVGet("state"); data != nil {
+		_ = json.Unmarshal(data, &st)
 	}
 	if st.Counts == nil {
 		st.Counts = map[string]int{}
@@ -51,37 +43,19 @@ func load() state {
 
 func save(st state) {
 	data, _ := json.Marshal(st)
-	key, value := pdk.AllocateString("state"), pdk.AllocateBytes(data)
-	kvSet(key.Offset(), value.Offset())
-	key.Free()
-	value.Free()
-}
-
-type room struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Base string `json:"base"`
+	sdk.KVSet("state", data)
 }
 
 //go:wasmexport manifest
 func manifest() int32 {
-	_ = pdk.OutputJSON(map[string]any{"name": "Deathlink counter", "version": "1.0.0",
-		"events": []string{"DeathLink"}, "panel": true, "routes": true})
+	_ = pdk.OutputJSON(sdk.Manifest{Name: "Deathlink counter", Version: "1.0.0",
+		Events: []string{"DeathLink"}, Panel: true, Routes: true})
 	return 0
-}
-
-type eventInput struct {
-	Room   room `json:"room"`
-	Replay bool `json:"replay"`
-	Event  struct {
-		Time    int64           `json:"ts"`
-		Payload json.RawMessage `json:"payload"`
-	} `json:"event"`
 }
 
 //go:wasmexport on_event
 func onEvent() int32 {
-	var in eventInput
+	var in sdk.EventInput
 	if err := pdk.InputJSON(&in); err != nil {
 		pdk.SetError(err)
 		return 1
@@ -103,14 +77,13 @@ func onEvent() int32 {
 	}
 	save(st)
 
-	actions := []map[string]string{}
+	actions := []sdk.Action{}
 	if !in.Replay {
 		total := 0
 		for _, n := range st.Counts {
 			total += n
 		}
-		actions = append(actions, map[string]string{"type": "say",
-			"text": fmt.Sprintf("%s's %s death (%d in this room)", source, ordinal(st.Counts[source]), total)})
+		actions = append(actions, sdk.Say(fmt.Sprintf("%s's %s death (%d in this room)", source, ordinal(st.Counts[source]), total)))
 	}
 	_ = pdk.OutputJSON(actions)
 	return 0
@@ -159,9 +132,7 @@ func countsTable(st state) string {
 
 //go:wasmexport panel
 func panel() int32 {
-	var in struct {
-		Room room `json:"room"`
-	}
+	var in sdk.PanelInput
 	if err := pdk.InputJSON(&in); err != nil {
 		pdk.SetError(err)
 		return 1
@@ -178,15 +149,13 @@ func panel() int32 {
 
 //go:wasmexport handle_route
 func handleRoute() int32 {
-	var in struct {
-		Path string `json:"path"`
-	}
+	var in sdk.Request
 	if err := pdk.InputJSON(&in); err != nil {
 		pdk.SetError(err)
 		return 1
 	}
 	if in.Path != "/" {
-		_ = pdk.OutputJSON(map[string]any{"status": 404, "html": `<p>No such page.</p>`})
+		_ = pdk.OutputJSON(sdk.Response{Status: 404, HTML: `<p>No such page.</p>`})
 		return 0
 	}
 	st := load()
@@ -206,7 +175,7 @@ func handleRoute() int32 {
 		}
 		b.WriteString(`</tbody></table>`)
 	}
-	_ = pdk.OutputJSON(map[string]any{"status": 200, "html": b.String()})
+	_ = pdk.OutputJSON(sdk.Response{Status: 200, HTML: b.String()})
 	return 0
 }
 

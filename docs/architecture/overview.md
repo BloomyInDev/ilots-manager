@@ -104,6 +104,8 @@ Extism config (`pdk.GetConfig`), and `modules.timeout` bounds each call.
 
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
 plain Go (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`, exports marked `//go:wasmexport`).
+They import `modules/sdk` (through a `replace ../sdk`), which holds the ABI types below and wraps
+the host functions; the exports themselves stay in each module's `main` package.
 
 ABI v1, JSON in, JSON out:
 

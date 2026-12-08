@@ -1,0 +1,106 @@
+// Package sdk is the module side of ABI v1 (docs/architecture/overview.md): the JSON each export
+// receives and returns, and the host functions. Exports stay in the module's main package.
+package sdk
+
+import "encoding/json"
+
+type Manifest struct {
+	Name    string   `json:"name"`
+	Version string   `json:"version"`
+	Events  []string `json:"events"`
+	Panel   bool     `json:"panel"`
+	Routes  bool     `json:"routes"`
+	// Tick is how often, in seconds, on_tick runs in each awake room; 0 means never.
+	Tick int `json:"tick,omitempty"`
+}
+
+type Room struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Base is the URL prefix of the module's routes in this room, without a trailing slash.
+	Base  string `json:"base"`
+	Slots []Slot `json:"slots"`
+}
+
+type Slot struct {
+	Slot int    `json:"slot"`
+	Name string `json:"name"`
+	Game string `json:"game"`
+	// Type is "player", or "group" for an item link.
+	Type string `json:"type"`
+}
+
+type Viewer struct {
+	// Manager is the room's owner or an admin: check it before acting on a form.
+	Manager bool  `json:"manager"`
+	Slots   []int `json:"slots"`
+}
+
+type Event struct {
+	ID int64 `json:"id"`
+	// Time is Unix milliseconds.
+	Time int64  `json:"ts"`
+	Type string `json:"type"`
+	// Payload is the packet as the observer logged it.
+	Payload json.RawMessage `json:"payload"`
+	Text    string          `json:"text"`
+	Parts   []Part          `json:"parts"`
+}
+
+type Part struct {
+	Text string `json:"text"`
+	// Class is player, item (plus progression, useful or trap), location or entrance.
+	Class string `json:"class"`
+	Slot  int    `json:"slot"`
+}
+
+type EventInput struct {
+	Room  Room  `json:"room"`
+	Event Event `json:"event"`
+	// Replay is true while an enable replays the log; the host drops actions returned then.
+	Replay bool `json:"replay"`
+}
+
+type TickInput struct {
+	Room Room `json:"room"`
+	// Now is Unix milliseconds.
+	Now int64 `json:"now"`
+}
+
+type PanelInput struct {
+	Room   Room   `json:"room"`
+	Viewer Viewer `json:"viewer"`
+}
+
+type Request struct {
+	Method string              `json:"method"`
+	Path   string              `json:"path"`
+	Query  map[string][]string `json:"query"`
+	Form   map[string][]string `json:"form"`
+	Room   Room                `json:"room"`
+	Viewer Viewer              `json:"viewer"`
+}
+
+type Response struct {
+	Status int    `json:"status"`
+	HTML   string `json:"html"`
+}
+
+type Action struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+}
+
+// Say is a [Server]: chat line in the room; a leading "/" is stripped by the host.
+func Say(text string) Action { return Action{Type: "say", Text: text} }
+
+type RoomState struct {
+	Running bool     `json:"running"`
+	Players []Player `json:"players"`
+}
+
+type Player struct {
+	Slot   int  `json:"slot"`
+	Online bool `json:"online"`
+	Goal   bool `json:"goal"`
+}
