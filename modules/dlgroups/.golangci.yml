@@ -1,0 +1,13 @@
+version: "2"
+
+formatters:
+  enable:
+    - gofmt
+
+linters:
+  # unused can't see //go:wasmexport, so it flags every export and all they call.
+  disable:
+    - unused
+  exclusions:
+    presets:
+      - std-error-handling

@@ -147,6 +147,9 @@ ABI v1, JSON in, JSON out:
   calls it for each bounce carrying one of the module's `bounce_tags`, with `slot` the sender as
   the server authenticated it. Every module the room enabled that claims a tag runs, in id order,
   each on the previous one's output; a `drop` stops the chain. `cmd` always stays `Bounce`.
+- `modules/dlgroups` is the first user: the owner names a group per game on its page, and a death
+  only reaches the players whose game shares the sender's group (games with none form one group).
+  It declares `closed`: on a failure, a death is lost rather than sent outside its group.
 - The player's packets wait for the chain, so each call has its own `modules.bounce_timeout`
   (250 ms), waiting for the module included. On an error or a timeout the module's policy applies:
   `open` hands the bounce on unchanged, `closed` drops it. The manifest's `bounce_failure` sets it,
