@@ -68,12 +68,11 @@ func serve(cfg config.Config) error {
 		IdleShutdown: cfg.Rooms.IdleShutdown, ReadyTimeout: cfg.Rooms.StartTimeout}
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
-	mods := &modules.Host{DB: database, Say: run.Command, Timeout: cfg.Modules.Timeout,
+	mods := &modules.Host{DB: database, Say: run.Command, Running: run.Running, Timeout: cfg.Modules.Timeout,
 		Settings: cfg.Modules.Settings, EnabledByDefault: cfg.Modules.EnabledByDefault}
 	if err := mods.Load(context.Background(), cfg.Paths.Modules); err != nil {
 		return err
 	}
-	mods.StartTicks(run.Awake)
 	defer mods.Close(context.Background())
 	record := func(roomID, typ string, payload []byte) {
 		ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}
@@ -99,6 +98,18 @@ func serve(cfg config.Config) error {
 		}
 	}
 	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record}
+	mods.Presence = func(roomID string) map[int]modules.Presence {
+		states := obs.States(roomID)
+		if states == nil {
+			return nil
+		}
+		out := make(map[int]modules.Presence, len(states))
+		for slot, st := range states {
+			out[slot] = modules.Presence{Online: st.Online, Goal: st.Goal}
+		}
+		return out
+	}
+	mods.StartTicks(run.Awake)
 	defer obs.Close()
 
 	static, err := fs.Sub(assets.Static, "static")

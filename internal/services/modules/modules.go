@@ -65,6 +65,9 @@ type Host struct {
 	EnabledByDefault []string
 	// Describe resolves an event's ids into the text a client would print.
 	Describe func(ctx context.Context, ev models.Event) ([]Part, error)
+	// Running and Presence answer room_state; Presence is nil for a sleeping room.
+	Running  func(roomID string) bool
+	Presence func(roomID string) map[int]Presence
 
 	modules []*Module
 	// closed stops Dispatch once Close has run: rooms still log their sleep during shutdown.
@@ -88,6 +91,41 @@ type Slot struct {
 	Game string `json:"game"`
 	// Type is "player", or "group" for an item link.
 	Type string `json:"type"`
+}
+
+type Presence struct {
+	Online bool `json:"online"`
+	Goal   bool `json:"goal"`
+}
+
+type playerState struct {
+	Slot int `json:"slot"`
+	Presence
+}
+
+type roomState struct {
+	Running bool          `json:"running"`
+	Players []playerState `json:"players"`
+}
+
+// state is what room_state returns: the room as it is now, whatever event is being handled.
+func (h *Host) state(roomID string) roomState {
+	st := roomState{Players: []playerState{}}
+	if h.Running != nil {
+		st.Running = h.Running(roomID)
+	}
+	var presence map[int]Presence
+	if h.Presence != nil {
+		presence = h.Presence(roomID)
+	}
+	slots, err := h.DB.Slots(roomID)
+	if err != nil {
+		slog.Error("slots of room", "room", roomID, "err", err)
+	}
+	for _, s := range slots {
+		st.Players = append(st.Players, playerState{Slot: s.Slot, Presence: presence[s.Slot]})
+	}
+	return st
 }
 
 // Part is one run of an event's text, ids resolved: Class and Slot as in feed.Part.
@@ -266,7 +304,13 @@ func (h *Host) hostFunctions() []extism.HostFunction {
 				slog.Error("module kv_set", "module", sc.module, "room", sc.room, "err", err)
 			}
 		}, []extism.ValueType{extism.ValueTypePTR, extism.ValueTypePTR}, nil)
-	return []extism.HostFunction{kvGet, kvSet}
+	roomState := extism.NewHostFunctionWithStack("room_state",
+		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
+			sc, _ := ctx.Value(scopeKey{}).(scope)
+			data, _ := json.Marshal(h.state(sc.room))
+			stack[0], _ = p.WriteBytes(data)
+		}, nil, []extism.ValueType{extism.ValueTypePTR})
+	return []extism.HostFunction{kvGet, kvSet, roomState}
 }
 
 type eventInput struct {

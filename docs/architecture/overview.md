@@ -119,7 +119,9 @@ ABI v1, JSON in, JSON out:
   `progression`, `useful` or `trap`), `location` or `entrance`, and `slot` the player named or
   whose world holds the item or location.
 - Host functions (namespace `extism:host/user`): `kv_get(key) -> value` (0 when unset) and
-  `kv_set(key, value)`, scoped to module and room. Logging is Extism's own `log`.
+  `kv_set(key, value)`, scoped to module and room; `room_state() -> {running, players: [{slot,
+  online, goal}]}`, the room as it is now, even while a replay feeds old events. Logging is
+  Extism's own `log`.
 - Actions v1: `{"type": "say", "text": ...}`, a `[Server]:` chat line in the room. A leading `/`
   is stripped, so a module can never run a console command. Webhooks come when a module needs them.
 - `on_tick` runs every `tick` seconds (5 at least) in each awake room that enabled the module, never

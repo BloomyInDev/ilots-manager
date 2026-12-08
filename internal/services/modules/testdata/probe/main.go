@@ -14,6 +14,9 @@ func kvGet(key uint64) uint64
 //go:wasmimport extism:host/user kv_set
 func kvSet(key, value uint64)
 
+//go:wasmimport extism:host/user room_state
+func roomState() uint64
+
 func get(key string) []byte {
 	k := pdk.AllocateString(key)
 	defer k.Free()
@@ -61,6 +64,9 @@ func onEvent() int32 {
 //go:wasmexport on_tick
 func onTick() int32 {
 	set("tick", pdk.Input())
+	mem := pdk.FindMemory(roomState())
+	set("state", mem.ReadBytes())
+	mem.Free()
 	_ = pdk.OutputJSON([]map[string]string{{"type": "say", "text": "tick"}})
 	return 0
 }

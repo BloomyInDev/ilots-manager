@@ -264,3 +264,14 @@ func TestTick(t *testing.T) {
 		t.Errorf("a disabled module ticked: %v", *lines)
 	}
 }
+
+func TestRoomState(t *testing.T) {
+	h, _, room, _ := setupProbe(t, nil)
+	h.Running = func(string) bool { return true }
+	h.Presence = func(string) map[int]Presence { return map[int]Presence{2: {Online: true, Goal: true}} }
+	h.tick(context.Background(), h.Modules()[0], room.ID, time.Now())
+	want := `{"running":true,"players":[{"slot":1,"online":false,"goal":false},{"slot":2,"online":true,"goal":true}]}`
+	if got := probeKV(t, h, room, "state"); got != want {
+		t.Errorf("room_state = %s, want %s", got, want)
+	}
+}
