@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	script "github.com/bloomyindev/ilots-manager/tools/ap-export"
@@ -34,8 +35,12 @@ type GameNames struct {
 
 type Multidata struct {
 	SeedName string `json:"seed_name"`
-	Version  []int  `json:"version"`
-	Slots    []Slot `json:"slots"`
+	// Version is the Archipelago that generated the seed.
+	Version []int `json:"version"`
+	// MinimumServer is the oldest MultiServer the seed runs on; ServerVersion is ours.
+	MinimumServer []int  `json:"minimum_server_version"`
+	ServerVersion []int  `json:"server_version"`
+	Slots         []Slot `json:"slots"`
 	// Locations is keyed by slot, then location id, both as strings: that is how JSON carries them.
 	Locations map[string]map[string]Placement `json:"locations"`
 	Games     map[string]GameNames            `json:"games"`
@@ -65,10 +70,15 @@ type Hint struct {
 	ItemFlags       int    `json:"item_flags"`
 }
 
-func (m Multidata) VersionString() string {
-	parts := make([]string, len(m.Version))
-	for i, v := range m.Version {
-		parts[i] = fmt.Sprint(v)
+func (m Multidata) VersionString() string { return VersionString(m.Version) }
+
+// TooNew: MultiServer would refuse to start on the seed.
+func (m Multidata) TooNew() bool { return slices.Compare(m.MinimumServer, m.ServerVersion) > 0 }
+
+func VersionString(v []int) string {
+	parts := make([]string, len(v))
+	for i, n := range v {
+		parts[i] = fmt.Sprint(n)
 	}
 	return strings.Join(parts, ".")
 }
@@ -82,6 +92,15 @@ func (e Exporter) Multidata(ctx context.Context, file string) (Multidata, error)
 	var out Multidata
 	err := e.run(ctx, &out, "multidata", file)
 	return out, err
+}
+
+// Version is the Archipelago version the rooms run.
+func (e Exporter) Version(ctx context.Context) ([]int, error) {
+	var out struct {
+		Version []int `json:"version"`
+	}
+	err := e.run(ctx, &out, "version")
+	return out.Version, err
 }
 
 func (e Exporter) Save(ctx context.Context, file string) (Save, error) {

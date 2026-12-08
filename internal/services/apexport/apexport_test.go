@@ -24,8 +24,29 @@ func TestMultidata(t *testing.T) {
 	if md.VersionString() != "0.6.8" || len(md.Slots) != 2 || md.Slots[0].Name != "Alice" {
 		t.Errorf("version %s, slots %+v", md.VersionString(), md.Slots)
 	}
+	if VersionString(md.ServerVersion) != "0.6.8" || len(md.MinimumServer) != 3 || md.TooNew() {
+		t.Errorf("server %v, minimum %v", md.ServerVersion, md.MinimumServer)
+	}
 	if len(md.Locations["1"]) == 0 || len(md.Games["ChecksFinder"].Locations) == 0 {
 		t.Errorf("missing placements or names: %d locations, games %v", len(md.Locations["1"]), md.Games)
+	}
+}
+
+func TestVersion(t *testing.T) {
+	v, err := testExporter(t).Version(context.Background())
+	if err != nil || VersionString(v) != "0.6.8" {
+		t.Errorf("version %v, err %v", v, err)
+	}
+}
+
+func TestTooNew(t *testing.T) {
+	md := Multidata{MinimumServer: []int{0, 7, 0}, ServerVersion: []int{0, 6, 8}}
+	if !md.TooNew() {
+		t.Error("a seed needing 0.7.0 fits a 0.6.8 server")
+	}
+	md.MinimumServer = []int{0, 6, 8}
+	if md.TooNew() {
+		t.Error("a seed needing 0.6.8 does not fit a 0.6.8 server")
 	}
 }
 

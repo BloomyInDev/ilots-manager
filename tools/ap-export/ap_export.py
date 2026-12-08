@@ -3,6 +3,7 @@
 Run it with Archipelago's own interpreter, so its classes can be unpickled:
     third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago multidata seed.zip
     third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago save seed.apsave
+    third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago version
 """
 
 import argparse
@@ -32,6 +33,8 @@ def multidata(path: str) -> dict:
     return {
         "seed_name": data["seed_name"],
         "version": list(data["version"]),
+        "minimum_server_version": list(data["minimum_versions"]["server"]),
+        "server_version": version()["version"],
         "slots": [
             {
                 "slot": slot,
@@ -55,6 +58,13 @@ def multidata(path: str) -> dict:
         },
         "precollected": {str(slot): list(items) for slot, items in data["precollected_items"].items()},
     }
+
+
+def version() -> dict:
+    """The Archipelago version this checkout runs, the one MultiServer compares seeds against."""
+    from Utils import version_tuple
+
+    return {"version": list(version_tuple)}
 
 
 def save(path: str) -> dict:
@@ -97,15 +107,21 @@ def main() -> None:
     sub = parser.add_subparsers(dest="kind", required=True)
     sub.add_parser("multidata", help="a generated .zip or .archipelago").add_argument("file")
     sub.add_parser("save", help="a MultiServer .apsave").add_argument("file")
+    sub.add_parser("version", help="the Archipelago version of the checkout")
     args = parser.parse_args()
 
-    file = os.path.abspath(args.file)
+    file = os.path.abspath(args.file) if args.kind != "version" else None
     sys.path.insert(0, os.path.abspath(args.archipelago))
     os.chdir(args.archipelago)
 
     # Archipelago prints while importing; stdout must carry the JSON alone.
     with contextlib.redirect_stdout(sys.stderr):
-        result = multidata(file) if args.kind == "multidata" else save(file)
+        if args.kind == "multidata":
+            result = multidata(file)
+        elif args.kind == "save":
+            result = save(file)
+        else:
+            result = version()
     json.dump(result, sys.stdout)
 
 

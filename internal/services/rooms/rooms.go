@@ -31,6 +31,13 @@ var (
 	ErrNoSuchFile     = errors.New("no such file in this room")
 )
 
+// TooNewError is a seed that needs a newer MultiServer than the rooms run.
+type TooNewError struct{ Needs, Runs string }
+
+func (e *TooNewError) Error() string {
+	return "the seed needs Archipelago " + e.Needs + ", the server runs " + e.Runs
+}
+
 type Service struct {
 	DB          *db.DB
 	Exporter    apexport.Exporter
@@ -75,6 +82,10 @@ func (s *Service) create(ctx context.Context, id string, ownerID int64, name, pa
 	md, err := s.Exporter.Multidata(ctx, seed)
 	if err != nil {
 		return models.Room{}, fmt.Errorf("%w: %v", ErrNotAMultiworld, err)
+	}
+	if md.TooNew() {
+		return models.Room{}, &TooNewError{Needs: apexport.VersionString(md.MinimumServer),
+			Runs: apexport.VersionString(md.ServerVersion)}
 	}
 	serverPassword, err := randomString(16)
 	if err != nil {
