@@ -104,8 +104,9 @@ ABI v1, JSON in, JSON out:
 
 | Export | Input | Output |
 |---|---|---|
-| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool}` |
+| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds}` |
 | `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
+| `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room}` | `{status, html}` |
 
@@ -121,6 +122,8 @@ ABI v1, JSON in, JSON out:
   `kv_set(key, value)`, scoped to module and room. Logging is Extism's own `log`.
 - Actions v1: `{"type": "say", "text": ...}`, a `[Server]:` chat line in the room. A leading `/`
   is stripped, so a module can never run a console command. Webhooks come when a module needs them.
+- `on_tick` runs every `tick` seconds (5 at least) in each awake room that enabled the module, never
+  in a sleeping one. `now` is Unix milliseconds.
 - Each call runs in a fresh instance (about 5 ms for a Go module), so state lives in the kv only.
   Calls to one module are serialized and time out after 5 s.
 - Turning a module on clears its kv for the room and replays the room's whole event log to it

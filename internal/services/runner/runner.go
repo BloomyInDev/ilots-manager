@@ -70,6 +70,17 @@ func (r *Runner) Running(id string) bool {
 	return ok
 }
 
+// Awake lists the rooms whose server runs.
+func (r *Runner) Awake() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := make([]string, 0, len(r.procs))
+	for id := range r.procs {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 // Ensure starts the room if it is asleep, then waits until it accepts connections on the
 // returned 127.0.0.1 port. Rooms are only reached through the proxy, never directly.
 func (r *Runner) Ensure(ctx context.Context, room Room) (int, error) {

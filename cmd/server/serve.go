@@ -73,6 +73,7 @@ func serve(cfg config.Config) error {
 	if err := mods.Load(context.Background(), cfg.Paths.Modules); err != nil {
 		return err
 	}
+	mods.StartTicks(run.Awake)
 	defer mods.Close(context.Background())
 	record := func(roomID, typ string, payload []byte) {
 		ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}

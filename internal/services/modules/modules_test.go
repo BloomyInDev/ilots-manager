@@ -242,3 +242,25 @@ func TestNothingRunsAfterClose(t *testing.T) {
 		t.Errorf("route after close: err = %v", err)
 	}
 }
+
+func TestTick(t *testing.T) {
+	h, _, room, lines := setupProbe(t, nil)
+	if h.Modules()[0].Tick != minTick {
+		t.Errorf("tick = %d, want it raised to %d", h.Modules()[0].Tick, minTick)
+	}
+	h.tick(context.Background(), h.Modules()[0], room.ID, time.UnixMilli(1_700_000_000_000))
+	if got := probeKV(t, h, room, "tick"); !strings.Contains(got, `"now":1700000000000`) || !strings.Contains(got, `"name":"Bob"`) {
+		t.Errorf("on_tick input = %s", got)
+	}
+	if len(*lines) != 1 || (*lines)[0].text != "tick" {
+		t.Errorf("said = %v", *lines)
+	}
+
+	if err := h.Disable(room.ID, "probe"); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(context.Background(), h.Modules()[0], room.ID, time.Now())
+	if len(*lines) != 1 {
+		t.Errorf("a disabled module ticked: %v", *lines)
+	}
+}

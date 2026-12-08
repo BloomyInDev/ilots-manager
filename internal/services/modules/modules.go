@@ -37,7 +37,12 @@ type Manifest struct {
 	Events  []string `json:"events"`
 	Panel   bool     `json:"panel"`
 	Routes  bool     `json:"routes"`
+	// Tick is how often, in seconds, on_tick runs in each awake room; 0 means never.
+	Tick int `json:"tick"`
 }
+
+// minTick keeps a module from calling itself in a loop in every room.
+const minTick = 5
 
 type Module struct {
 	// ID is the file name without .wasm: it names the module in URLs and in the DB.
@@ -64,6 +69,8 @@ type Host struct {
 	modules []*Module
 	// closed stops Dispatch once Close has run: rooms still log their sleep during shutdown.
 	closed atomic.Bool
+	stop   context.CancelFunc
+	ticks  sync.WaitGroup
 }
 
 // Room is what a module is told about the room it runs for.
@@ -168,11 +175,19 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
 	m.Name = cmp.Or(m.Name, m.ID)
+	if m.Tick > 0 && m.Tick < minTick {
+		slog.Warn("module tick raised to the minimum", "module", m.ID, "tick", m.Tick, "min", minTick)
+		m.Tick = minTick
+	}
 	return m, nil
 }
 
 func (h *Host) Close(ctx context.Context) {
 	h.closed.Store(true)
+	if h.stop != nil {
+		h.stop()
+		h.ticks.Wait()
+	}
 	for _, m := range h.modules {
 		m.mu.Lock()
 		if m.compiled != nil {
@@ -323,6 +338,13 @@ func (h *Host) feed(ctx context.Context, m *Module, info roomInfo, e event, repl
 		slog.Error("module on_event", "module", m.ID, "room", room.ID, "err", err)
 		return
 	}
+	if !replay {
+		h.act(m, room, out)
+	}
+}
+
+// act carries out the actions an export returned.
+func (h *Host) act(m *Module, room models.Room, out []byte) {
 	var actions []action
 	if len(out) > 0 {
 		if err := json.Unmarshal(out, &actions); err != nil {
@@ -330,12 +352,53 @@ func (h *Host) feed(ctx context.Context, m *Module, info roomInfo, e event, repl
 			return
 		}
 	}
-	if replay {
-		return
-	}
 	for _, a := range actions {
 		h.do(m, room, a)
 	}
+}
+
+// StartTicks calls on_tick on each module that asked for it, in every awake room that enabled it,
+// until Close.
+func (h *Host) StartTicks(awake func() []string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	h.stop = cancel
+	for _, m := range h.modules {
+		if m.Tick > 0 {
+			h.ticks.Go(func() { h.tickLoop(ctx, m, awake) })
+		}
+	}
+}
+
+func (h *Host) tickLoop(ctx context.Context, m *Module, awake func() []string) {
+	t := time.NewTicker(time.Duration(m.Tick) * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			for _, id := range awake() {
+				h.tick(ctx, m, id, now)
+			}
+		}
+	}
+}
+
+func (h *Host) tick(ctx context.Context, m *Module, roomID string, now time.Time) {
+	enabled, err := h.DB.EnabledModules(roomID)
+	if err != nil || !slices.Contains(enabled, m.ID) {
+		return
+	}
+	room, err := h.DB.Room(roomID)
+	if err != nil {
+		return
+	}
+	out, err := m.call(ctx, roomID, "on_tick", map[string]any{"room": h.roomInfo(room).For(m.ID), "now": now.UnixMilli()})
+	if err != nil {
+		slog.Error("module on_tick", "module", m.ID, "room", roomID, "err", err)
+		return
+	}
+	h.act(m, room, out)
 }
 
 func (h *Host) do(m *Module, room models.Room, a action) {

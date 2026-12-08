@@ -36,7 +36,7 @@ func set(key string, value []byte) {
 //go:wasmexport manifest
 func manifest() int32 {
 	_ = pdk.OutputJSON(map[string]any{"name": "Probe", "version": "0",
-		"events": []string{"ItemSend", "Chat"}, "panel": true, "routes": true})
+		"events": []string{"ItemSend", "Chat"}, "panel": true, "routes": true, "tick": 1})
 	return 0
 }
 
@@ -55,6 +55,13 @@ func onEvent() int32 {
 		return 0
 	}
 	pdk.OutputString("[]")
+	return 0
+}
+
+//go:wasmexport on_tick
+func onTick() int32 {
+	set("tick", pdk.Input())
+	_ = pdk.OutputJSON([]map[string]string{{"type": "say", "text": "tick"}})
 	return 0
 }
 
