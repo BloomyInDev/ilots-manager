@@ -72,4 +72,5 @@ Read it nowhere else.
 ## Conventions
 
 - Commits: Conventional Commits with a scope, `type(scope): subject`.
-- No `Co-Authored-By` trailer (or any other AI attribution line) in commit messages.
+- AI attribution is one `Assisted-by: <model> via <harness>` line per model, never a
+  `Co-Authored-By` trailer or any other form.
