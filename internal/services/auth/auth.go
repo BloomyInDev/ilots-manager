@@ -20,22 +20,21 @@ import (
 
 const sessionCookie = "session"
 
-const sessionTTL = 30 * 24 * time.Hour
-
 type Service struct {
 	DB            *db.DB
 	SecureCookies bool
+	SessionTTL    time.Duration
 
 	// key signs room cookies. Random per process: a restart asks players for the password again.
 	key []byte
 }
 
-func New(database *db.DB, secureCookies bool) (*Service, error) {
+func New(database *db.DB, secureCookies bool, sessionTTL time.Duration) (*Service, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	return &Service{DB: database, SecureCookies: secureCookies, key: key}, nil
+	return &Service{DB: database, SecureCookies: secureCookies, SessionTTL: sessionTTL, key: key}, nil
 }
 
 func hashToken(token string) string {
@@ -56,10 +55,10 @@ func (s *Service) StartSession(w http.ResponseWriter, user models.User) error {
 	if err != nil {
 		return err
 	}
-	if err := s.DB.CreateSession(hashToken(token), user.ID, time.Now().Add(sessionTTL)); err != nil {
+	if err := s.DB.CreateSession(hashToken(token), user.ID, time.Now().Add(s.SessionTTL)); err != nil {
 		return err
 	}
-	s.setCookie(w, sessionCookie, token, "/", sessionTTL)
+	s.setCookie(w, sessionCookie, token, "/", s.SessionTTL)
 	return nil
 }
 

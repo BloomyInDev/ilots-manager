@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +28,9 @@ type Config struct {
 
 type Server struct {
 	Addr string
+	Log  Log
+	// TrustedProxies may set X-Forwarded-For; from anyone else the header is ignored.
+	TrustedProxies []netip.Prefix
 	// PublicURL is the site's own address: OIDC redirects and links from the game entry points.
 	PublicURL string
 	// SecureCookies marks cookies Secure. Browsers treat localhost as secure, so only plain HTTP
@@ -34,10 +38,17 @@ type Server struct {
 	SecureCookies bool
 }
 
+type Log struct {
+	Level slog.Level
+	// Format is "text" or "json".
+	Format string
+}
+
 type Auth struct {
 	// Type is the one login source: "local" (accounts made with the user CLI) or "oidc".
-	Type string
-	OIDC OIDC
+	Type       string
+	SessionTTL time.Duration
+	OIDC       OIDC
 }
 
 // OIDC is a generic OpenID Connect provider such as Authelia.
@@ -71,6 +82,11 @@ type Modules struct {
 type Rooms struct {
 	// IdleShutdown is MultiServer's --auto_shutdown: a room with nobody connected sleeps after it.
 	IdleShutdown time.Duration
+	// StartTimeout bounds how long a wake waits for MultiServer to accept connections.
+	StartTimeout time.Duration
+	MaxUpload    int64
+	// MaxPerUser caps the rooms a non-admin account owns; 0 means no cap.
+	MaxPerUser int
 }
 
 func (c Config) DBPath() string { return filepath.Join(c.Paths.Data, "ilots.db") }
@@ -185,9 +201,14 @@ func (l *loader) load() (Config, error) {
 			Addr:          l.str("server.addr", ":8080"),
 			PublicURL:     strings.TrimSuffix(l.str("server.public_url", "http://localhost:8080"), "/"),
 			SecureCookies: l.boolean("server.secure_cookies", true),
+			Log: Log{
+				Level:  logLevels[l.choice("server.log.level", "info", "debug", "warn", "error")],
+				Format: l.choice("server.log.format", "text", "json"),
+			},
 		},
 		Auth: Auth{
-			Type: l.choice("auth.type", "local", "oidc"),
+			Type:       l.choice("auth.type", "local", "oidc"),
+			SessionTTL: l.duration("auth.session_ttl", 30*24*time.Hour),
 			OIDC: OIDC{
 				Issuer:       l.str("auth.oidc.issuer", ""),
 				ClientID:     l.str("auth.oidc.client_id", ""),
@@ -204,12 +225,19 @@ func (l *loader) load() (Config, error) {
 		},
 		Rooms: Rooms{
 			IdleShutdown: l.duration("rooms.idle_shutdown", 2*time.Hour),
+			StartTimeout: l.duration("rooms.start_timeout", 30*time.Second),
+			MaxUpload:    l.size("rooms.max_upload", 64<<20),
+			MaxPerUser:   l.count("rooms.max_per_user", 0),
 		},
 		Modules: Modules{
 			Timeout:          l.duration("modules.timeout", 5*time.Second),
 			EnabledByDefault: l.list("modules.enabled_by_default"),
 			Settings:         l.moduleSettings,
 		},
+	}
+	var err error
+	if cfg.Server.TrustedProxies, err = parsePrefixes(l.list("server.trusted_proxies")); err != nil {
+		return Config{}, fmt.Errorf("server.trusted_proxies: %w", err)
 	}
 	for id, settings := range l.moduleSettings {
 		for k, v := range settings {
@@ -298,6 +326,79 @@ func (l *loader) duration(key string, fallback time.Duration) time.Duration {
 	}
 	l.note(key, d.String(), src)
 	return d
+}
+
+var logLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn,
+	"error": slog.LevelError}
+
+// size reads a byte count: a plain number, or one followed by KB, MB or GB (powers of 1024).
+func (l *loader) size(key string, fallback int64) int64 {
+	raw, src := l.raw(key, formatSize(fallback))
+	n, err := parseSize(raw)
+	if err != nil || n <= 0 {
+		l.warn(key, raw, formatSize(fallback))
+		n, src = fallback, "default"
+	}
+	l.note(key, formatSize(n), src)
+	return n
+}
+
+var sizeUnits = []struct {
+	suffix string
+	shift  uint
+}{{"GB", 30}, {"MB", 20}, {"KB", 10}, {"B", 0}}
+
+func parseSize(raw string) (int64, error) {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	for _, u := range sizeUnits {
+		if num, ok := strings.CutSuffix(s, u.suffix); ok {
+			n, err := strconv.ParseInt(strings.TrimSpace(num), 10, 64)
+			return n << u.shift, err
+		}
+	}
+	return strconv.ParseInt(s, 10, 64)
+}
+
+func formatSize(n int64) string {
+	for _, u := range sizeUnits {
+		if n%(1<<u.shift) == 0 {
+			return strconv.FormatInt(n>>u.shift, 10) + u.suffix
+		}
+	}
+	return strconv.FormatInt(n, 10)
+}
+
+// count reads a number of things, never negative.
+func (l *loader) count(key string, fallback int) int {
+	raw, src := l.raw(key, strconv.Itoa(fallback))
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		l.warn(key, raw, strconv.Itoa(fallback))
+		n, src = fallback, "default"
+	}
+	l.note(key, strconv.Itoa(n), src)
+	return n
+}
+
+// parsePrefixes takes IPs or CIDRs. A wrong entry fails startup: guessing would trust the wrong peer.
+func parsePrefixes(items []string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, item := range items {
+		if strings.Contains(item, "/") {
+			p, err := netip.ParsePrefix(item)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, p.Masked())
+			continue
+		}
+		ip, err := netip.ParseAddr(item)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, netip.PrefixFrom(ip, ip.BitLen()))
+	}
+	return out, nil
 }
 
 func (l *loader) boolean(key string, fallback bool) bool {

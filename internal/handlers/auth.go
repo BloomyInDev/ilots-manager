@@ -33,6 +33,7 @@ func (h *Handlers) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.Local.Check(r.PostFormValue("username"), r.PostFormValue("password"))
 	if errors.Is(err, db.ErrNotFound) {
+		slog.Info("login failed", "username", r.PostFormValue("username"), "ip", remoteIP(r))
 		render(w, r, http.StatusUnauthorized, templates.Login(h.loginView("Wrong username or password.")))
 		return
 	}

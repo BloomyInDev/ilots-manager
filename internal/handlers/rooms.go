@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -30,9 +31,6 @@ const (
 	// consoleTail is how much server output the console shows.
 	consoleTail = 64 << 10
 )
-
-// maxUpload matches WebHost's limit; a seed with dozens of patch files stays well under it.
-const maxUpload = 64 << 20
 
 func (h *Handlers) RoomsRouter() chi.Router {
 	r := chi.NewRouter()
@@ -115,10 +113,25 @@ func (h *Handlers) refuseUpload(w http.ResponseWriter, r *http.Request, status i
 }
 
 func (h *Handlers) createRoom(w http.ResponseWriter, r *http.Request) {
+	u, _ := auth.UserFrom(r.Context())
+	if limit := h.Config.Rooms.MaxPerUser; limit > 0 && !u.Admin {
+		owned, err := h.Rooms.OwnedBy(u.ID)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		if len(owned) >= limit {
+			h.refuseUpload(w, r, http.StatusForbidden,
+				fmt.Sprintf("You have reached the room limit (%d): delete one first.", limit))
+			return
+		}
+	}
+	maxUpload := h.Config.Rooms.MaxUpload
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	file, header, err := r.FormFile("seed")
 	if err != nil {
-		h.refuseUpload(w, r, http.StatusBadRequest, "Pick a generated multiworld to upload (64 MB at most).")
+		h.refuseUpload(w, r, http.StatusBadRequest,
+			fmt.Sprintf("Pick a generated multiworld to upload (%d MB at most).", maxUpload>>20))
 		return
 	}
 	defer file.Close()
@@ -128,7 +141,6 @@ func (h *Handlers) createRoom(w http.ResponseWriter, r *http.Request) {
 		h.refuseUpload(w, r, http.StatusBadRequest, "Give the room a name.")
 		return
 	}
-	u, _ := auth.UserFrom(r.Context())
 	room, err := h.Rooms.Create(r.Context(), u.ID, name, r.FormValue("password"), filepath.Ext(header.Filename), file)
 	switch {
 	case errors.Is(err, rooms.ErrNotAMultiworld):

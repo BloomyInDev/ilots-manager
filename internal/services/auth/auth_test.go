@@ -23,7 +23,7 @@ func openDB(t *testing.T) *db.DB {
 
 func newService(t *testing.T) *Service {
 	t.Helper()
-	s, err := New(openDB(t), false)
+	s, err := New(openDB(t), false, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ import (
 
 func (h *Handlers) Router(static fs.FS) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.Recoverer)
+	r.Use(clientIP(h.Config.Server.TrustedProxies), middleware.RequestID, middleware.Recoverer)
 	r.Use(middleware.CleanPath, middleware.StripSlashes)
 	r.Use(h.Auth.Session)
 

@@ -6,9 +6,14 @@ server:
   addr: ":8080"                       # the web UI
   public_url: http://localhost:8080   # this site's address: OIDC redirects, game address links
   secure_cookies: true                # off only for plain HTTP on a LAN address
+  trusted_proxies: []                 # IPs or CIDRs allowed to set X-Forwarded-For, such as Traefik's
+  log:
+    level: info                       # debug, info, warn or error
+    format: text                      # text or json
 
 auth:
   type: local                         # local or oidc
+  session_ttl: 720h                   # how long a login lasts
   oidc:                               # used when type is oidc
     issuer: ""
     client_id: ""
@@ -24,6 +29,9 @@ paths:
 
 rooms:
   idle_shutdown: 2h                   # a room nobody plays in sleeps after this
+  start_timeout: 30s                  # how long a wake waits for MultiServer to be ready
+  max_upload: 64MB                    # KB, MB or GB
+  max_per_user: 0                     # rooms a non-admin may own; 0 is no limit
 
 modules:
   timeout: 5s                         # per call into a module

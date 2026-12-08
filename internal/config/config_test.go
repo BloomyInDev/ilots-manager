@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,5 +206,43 @@ modules:
 	t.Setenv("ILOTS_MODULES_ENABLED_BY_DEFAULT", "a, b")
 	if got := load(t).Modules.EnabledByDefault; strings.Join(got, " ") != "a b" {
 		t.Errorf("from the variable: %v", got)
+	}
+}
+
+func TestServerAndRoomLimits(t *testing.T) {
+	writeConfig(t, `
+server:
+  log: {level: debug, format: json}
+  trusted_proxies: [10.0.0.0/8, "2001:db8::1"]
+auth:
+  session_ttl: 168h
+rooms:
+  start_timeout: 1m
+  max_upload: 256MB
+  max_per_user: 3
+`)
+	cfg := load(t)
+	if cfg.Server.Log.Level != slog.LevelDebug || cfg.Server.Log.Format != "json" || cfg.Auth.SessionTTL.Hours() != 168 ||
+		cfg.Rooms.StartTimeout.Minutes() != 1 || cfg.Rooms.MaxUpload != 256<<20 || cfg.Rooms.MaxPerUser != 3 {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if p := cfg.Server.TrustedProxies; len(p) != 2 || p[0].String() != "10.0.0.0/8" || p[1].String() != "2001:db8::1/128" {
+		t.Errorf("trusted = %v", p)
+	}
+
+	t.Setenv("ILOTS_SERVER_TRUSTED_PROXIES", "10.0.0.0/33")
+	if _, err := Load(); err == nil {
+		t.Error("a bad trusted proxy loaded")
+	}
+}
+
+func TestSizes(t *testing.T) {
+	for raw, want := range map[string]int64{"64MB": 64 << 20, "1 gb": 1 << 30, "512KB": 512 << 10, "1000": 1000} {
+		if got, err := parseSize(raw); err != nil || got != want {
+			t.Errorf("%s: %d, %v", raw, got, err)
+		}
+	}
+	if formatSize(64<<20) != "64MB" || formatSize(1000) != "1000B" {
+		t.Error(formatSize(64<<20), formatSize(1000))
 	}
 }

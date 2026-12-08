@@ -152,7 +152,11 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
 - `public_ports` maps pool ports to what a forwarder in front (a VPS) exposes, when they differ.
   The forwarder itself stays out of this app: it forwards the whole pool statically.
 
-- Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for 30 days.
+- Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for `auth.session_ttl`
+  (30 days by default).
+- Behind Traefik, list it in `server.trusted_proxies`: the client address is then read from
+  `X-Forwarded-For`, right to left, stopping at the first hop that is not a trusted proxy.
+- `rooms.max_per_user` caps the rooms an account owns; admins are exempt.
 - Rooms made before accounts existed have no owner; the first account created takes them.
 - The owner and admins manage a room (manage page, console, modules, delete, spoiler) and
   enter it without its password. To anyone else, its manage routes don't exist (404).

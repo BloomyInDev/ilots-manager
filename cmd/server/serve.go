@@ -41,7 +41,7 @@ func serve(cfg config.Config) error {
 	}
 	defer func() { _ = database.Close() }()
 
-	authSvc, err := auth.New(database, cfg.Server.SecureCookies)
+	authSvc, err := auth.New(database, cfg.Server.SecureCookies, cfg.Auth.SessionTTL)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func serve(cfg config.Config) error {
 		return err
 	}
 	run := &runner.Runner{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago,
-		IdleShutdown: cfg.Rooms.IdleShutdown, ReadyTimeout: 30 * time.Second,
+		IdleShutdown: cfg.Rooms.IdleShutdown, ReadyTimeout: cfg.Rooms.StartTimeout,
 		OnExit: func(id string) {
 			if err := eps.Release(id); err != nil {
 				slog.Error("release room addresses", "room", id, "err", err)
@@ -102,7 +102,8 @@ func serve(cfg config.Config) error {
 	exporter := apexport.Exporter{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago}
 	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Entrypoints: eps, Dir: cfg.RoomsDir(),
 		Exporter: exporter}
-	gameProxy := &proxy.Proxy{Rooms: roomSvc, Entrypoints: eps, PublicURL: cfg.Server.PublicURL, WakeTimeout: 30 * time.Second}
+	gameProxy := &proxy.Proxy{Rooms: roomSvc, Entrypoints: eps, PublicURL: cfg.Server.PublicURL,
+		WakeTimeout: cfg.Rooms.StartTimeout}
 	if err := gameProxy.Start(); err != nil {
 		return err
 	}

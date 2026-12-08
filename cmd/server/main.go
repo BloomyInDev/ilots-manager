@@ -16,6 +16,12 @@ func main() {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
+	opts := &slog.HandlerOptions{Level: cfg.Server.Log.Level}
+	if cfg.Server.Log.Format == "json" {
+		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, opts)))
+	} else {
+		slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, opts)))
+	}
 
 	cmd := &cli.Command{
 		Name:  "ilots-manager",
