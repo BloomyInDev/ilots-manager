@@ -43,6 +43,8 @@ type OIDC struct {
 	Label string
 	// PublicURL is the site's own address, which the provider redirects back to.
 	PublicURL string
+	// AdminGroup, when set, makes membership of that group the only way an OIDC account is admin.
+	AdminGroup string
 }
 
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "ilots.db") }
@@ -84,6 +86,7 @@ func (l *loader) load() Config {
 			ClientSecret: l.secret("ILOTS_OIDC_CLIENT_SECRET"),
 			Label:        l.env("ILOTS_OIDC_LABEL", "Single sign-on"),
 			PublicURL:    strings.TrimSuffix(l.env("ILOTS_PUBLIC_URL", "http://localhost:8080"), "/"),
+			AdminGroup:   l.env("ILOTS_OIDC_ADMIN_GROUP", ""),
 		},
 		PublicHost:    l.env("ILOTS_PUBLIC_HOST", "localhost"),
 		BindHost:      l.env("ILOTS_BIND_HOST", "0.0.0.0"),

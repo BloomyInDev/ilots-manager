@@ -14,7 +14,7 @@ import (
 func userAdmin(cfg config.Config) *cli.Command {
 	return &cli.Command{
 		Name:      "admin",
-		Usage:     "make an account admin, for instance an OIDC one after its first login",
+		Usage:     "make an account admin; for OIDC accounts, only when ILOTS_OIDC_ADMIN_GROUP is unset",
 		ArgsUsage: "<username>",
 		Flags:     []cli.Flag{&cli.BoolFlag{Name: "revoke", Usage: "take the admin role away instead"}},
 		Action: func(_ context.Context, cmd *cli.Command) error {
@@ -27,6 +27,10 @@ func userAdmin(cfg config.Config) *cli.Command {
 				return err
 			}
 			defer database.Close()
+			if u, err := database.UserByName(name); err == nil && u.OIDCSub != "" && cfg.OIDC.AdminGroup != "" {
+				return fmt.Errorf("%s logs in through OIDC: membership of %s decides, at each login",
+					name, cfg.OIDC.AdminGroup)
+			}
 			err = database.SetAdmin(name, !cmd.Bool("revoke"))
 			if errors.Is(err, db.ErrNotFound) {
 				return fmt.Errorf("no account %q", name)

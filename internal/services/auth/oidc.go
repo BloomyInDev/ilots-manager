@@ -1,11 +1,13 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,12 +29,15 @@ const (
 var ErrOIDCLogin = errors.New("OIDC login failed")
 
 // OIDC logs users in through an OpenID Connect provider. A subject seen for the first time gets a
-// new, non-admin account; it is never matched to an existing account by name or email.
+// new account; it is never matched to an existing account by name or email.
 type OIDC struct {
 	DB            *db.DB
 	SecureCookies bool
 	Label         string
+	// AdminGroup, when set, decides admin at every login; otherwise the user CLI does.
+	AdminGroup string
 
+	provider *oidc.Provider
 	verifier *oidc.IDTokenVerifier
 	oauth    oauth2.Config
 }
@@ -46,12 +51,17 @@ func NewOIDC(ctx context.Context, cfg config.OIDC, database *db.DB, secureCookie
 	if err != nil {
 		return nil, fmt.Errorf("OIDC discovery: %w", err)
 	}
+	scopes := []string{oidc.ScopeOpenID, "profile", "email"}
+	if cfg.AdminGroup != "" {
+		scopes = append(scopes, "groups")
+	}
 	return &OIDC{
-		DB: database, SecureCookies: secureCookies, Label: cfg.Label,
+		DB: database, SecureCookies: secureCookies, Label: cfg.Label, AdminGroup: cfg.AdminGroup,
+		provider: provider,
 		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		oauth: oauth2.Config{
 			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: provider.Endpoint(),
-			RedirectURL: cfg.PublicURL + CallbackPath, Scopes: []string{oidc.ScopeOpenID, "profile", "email"},
+			RedirectURL: cfg.PublicURL + CallbackPath, Scopes: scopes,
 		},
 	}, nil
 }
@@ -74,10 +84,10 @@ func (o *OIDC) Redirect(w http.ResponseWriter, r *http.Request) {
 }
 
 type claims struct {
-	Subject           string `json:"sub"`
-	PreferredUsername string `json:"preferred_username"`
-	Email             string `json:"email"`
-	Name              string `json:"name"`
+	Subject           string   `json:"sub"`
+	PreferredUsername string   `json:"preferred_username"`
+	Email             string   `json:"email"`
+	Groups            []string `json:"groups"`
 }
 
 // Callback finishes the login the provider redirected back from and returns the account.
@@ -112,11 +122,42 @@ func (o *OIDC) Callback(w http.ResponseWriter, r *http.Request) (models.User, er
 	if err := idToken.Claims(&cl); err != nil {
 		return models.User{}, fmt.Errorf("%w: claims: %v", ErrOIDCLogin, err)
 	}
+	if err := o.userInfo(r.Context(), token, &cl); err != nil {
+		return models.User{}, err
+	}
 	return o.account(cl)
+}
+
+// userInfo fills claims from the userinfo endpoint: Authelia, for one, leaves profile and groups
+// out of the ID token by default.
+func (o *OIDC) userInfo(ctx context.Context, token *oauth2.Token, cl *claims) error {
+	if o.provider.UserInfoEndpoint() == "" {
+		return nil
+	}
+	info, err := o.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	if err != nil {
+		return fmt.Errorf("%w: userinfo: %v", ErrOIDCLogin, err)
+	}
+	var more claims
+	if err := info.Claims(&more); err != nil {
+		return fmt.Errorf("%w: userinfo claims: %v", ErrOIDCLogin, err)
+	}
+	if more.Subject != cl.Subject {
+		return fmt.Errorf("%w: userinfo is for another subject", ErrOIDCLogin)
+	}
+	cl.PreferredUsername = cmp.Or(cl.PreferredUsername, more.PreferredUsername)
+	cl.Email = cmp.Or(cl.Email, more.Email)
+	if cl.Groups == nil {
+		cl.Groups = more.Groups
+	}
+	return nil
 }
 
 func (o *OIDC) account(cl claims) (models.User, error) {
 	u, err := o.DB.UserByOIDCSub(cl.Subject)
+	if err == nil {
+		return o.syncAdmin(u, cl)
+	}
 	if !errors.Is(err, db.ErrNotFound) {
 		return u, err
 	}
@@ -135,10 +176,24 @@ func (o *OIDC) account(cl claims) (models.User, error) {
 		if i > 1 {
 			name += "-" + strconv.Itoa(i)
 		}
-		u, err = o.DB.CreateUser(models.User{Username: name, OIDCSub: cl.Subject, CreatedAt: time.Now()})
+		u, err = o.DB.CreateUser(models.User{Username: name, OIDCSub: cl.Subject, Admin: o.inAdminGroup(cl),
+			CreatedAt: time.Now()})
 		if !errors.Is(err, db.ErrUsernameTaken) {
 			return u, err
 		}
 	}
 	return models.User{}, fmt.Errorf("%w: no free username for %q", ErrOIDCLogin, base)
+}
+
+func (o *OIDC) inAdminGroup(cl claims) bool {
+	return o.AdminGroup != "" && slices.Contains(cl.Groups, o.AdminGroup)
+}
+
+// syncAdmin follows the provider's groups, so leaving the group drops admin at the next login.
+func (o *OIDC) syncAdmin(u models.User, cl claims) (models.User, error) {
+	if o.AdminGroup == "" || u.Admin == o.inAdminGroup(cl) {
+		return u, nil
+	}
+	u.Admin = !u.Admin
+	return u, o.DB.SetAdmin(u.Username, u.Admin)
 }

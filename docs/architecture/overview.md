@@ -119,9 +119,14 @@ ABI v1, JSON in, JSON out:
 - `ILOTS_AUTH=local`: `ilots-manager user add [--admin] <name>` on the host; there is no sign-up
   page. `user add` and `user passwd` refuse to run under `oidc`.
 - `ILOTS_AUTH=oidc`: code flow with PKCE, state and nonce. A subject seen for the first time gets a new
-  non-admin account named after `preferred_username` (then the email's local part), with a
+  account named after `preferred_username` (then the email's local part), with a
   `-2`, `-3`... suffix when taken. It is never matched to an existing account by name or email,
-  or the provider's users could take over accounts left from a switch away from `local`. `user admin <name>` promotes it.
+  or the provider's users could take over accounts left from a switch away from `local`.
+- Claims come from the ID token, completed by the userinfo endpoint: Authelia leaves profile
+  and groups out of the ID token by default.
+- Admin under `oidc`: with `ILOTS_OIDC_ADMIN_GROUP` set, membership of that group decides at
+  every login, and `user admin` refuses OIDC accounts. Leaving the group drops admin at the next
+  login; a session already open keeps it until it ends. Unset, `user admin <name>` decides.
 - Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for 30 days.
 - Rooms made before accounts existed have no owner; the first account created takes them.
 - The owner and admins manage a room (manage page, console, modules, delete, spoiler) and
