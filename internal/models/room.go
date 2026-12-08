@@ -19,3 +19,12 @@ type Slot struct {
 	Game string `db:"game"`
 	Type string `db:"type"`
 }
+
+// Event is one packet the observer recorded; Payload is its JSON as the room sent it.
+type Event struct {
+	ID      int64
+	RoomID  string
+	Time    time.Time
+	Type    string
+	Payload []byte
+}

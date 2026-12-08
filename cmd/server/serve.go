@@ -16,6 +16,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/config"
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/handlers"
+	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
@@ -47,7 +48,13 @@ func serve(cfg config.Config) error {
 		IdleShutdown: cfg.IdleShutdown, ReadyTimeout: 30 * time.Second}
 	defer run.StopAll(15 * time.Second)
 	// Deferred after StopAll so it runs first: observers leave before their rooms go down.
-	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second}
+	obs := &observer.Observer{Alive: run.Running, Retry: 2 * time.Second,
+		Record: func(roomID, typ string, payload []byte) {
+			ev := models.Event{RoomID: roomID, Time: time.Now(), Type: typ, Payload: payload}
+			if _, err := database.AddEvent(ev); err != nil {
+				slog.Error("record event", "room", roomID, "type", typ, "err", err)
+			}
+		}}
 	defer obs.Close()
 
 	static, err := fs.Sub(assets.Static, "static")

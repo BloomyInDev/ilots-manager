@@ -1,8 +1,9 @@
-// Package observer connects to each awake room as a tracker client and keeps, in memory, who is
-// online and who has reached their goal.
+// Package observer connects to each awake room as a tracker client. It keeps, in memory, who is
+// online and who has reached their goal, and hands every event worth logging to Record.
 package observer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,8 @@ type Observer struct {
 	// Alive reports whether the room's server still runs; the observer stops retrying once it doesn't.
 	Alive func(roomID string) bool
 	Retry time.Duration
+	// Record gets each logged event: a PrintJSON under its type, a deathlink as "DeathLink".
+	Record func(roomID, typ string, payload []byte)
 
 	mu      sync.Mutex
 	watches map[string]*watch
@@ -45,6 +48,7 @@ type Observer struct {
 
 type watch struct {
 	cancel context.CancelFunc
+	record func(typ string, payload []byte)
 
 	mu sync.Mutex
 	// clients counts connections per slot, any client kind, ours excluded. Part packets carry no
@@ -63,7 +67,10 @@ func (o *Observer) Watch(room Room) {
 		o.watches = map[string]*watch{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &watch{cancel: cancel, clients: map[int]int{}, status: map[int]int{}}
+	w := &watch{cancel: cancel, clients: map[int]int{}, status: map[int]int{}, record: func(string, []byte) {}}
+	if o.Record != nil {
+		w.record = func(typ string, payload []byte) { o.Record(room.ID, typ, payload) }
+	}
 	o.watches[room.ID] = w
 	go o.run(ctx, w, room)
 }
@@ -152,10 +159,15 @@ type packet struct {
 	Slots  map[string]json.RawMessage `json:"slot_info"`
 }
 
+// unlogged PrintJSON types are only ever sent to us, in reply to our own connection or commands.
+var unlogged = []string{"Tutorial", "CommandResult", "AdminCommandResult"}
+
 var errRefused = errors.New("connection refused by the room")
 
 func (w *watch) session(ctx context.Context, room Room) error {
-	c, _, err := websocket.Dial(ctx, "ws://127.0.0.1:"+strconv.Itoa(room.Port), nil)
+	// Without compression the server sends us a warning, which would land in the event log.
+	c, _, err := websocket.Dial(ctx, "ws://127.0.0.1:"+strconv.Itoa(room.Port),
+		&websocket.DialOptions{CompressionMode: websocket.CompressionContextTakeover})
 	if err != nil {
 		return err
 	}
@@ -165,7 +177,7 @@ func (w *watch) session(ctx context.Context, room Room) error {
 
 	connect := map[string]any{
 		"cmd": "Connect", "name": room.SlotName, "game": "", "password": room.Password,
-		"tags": []string{"Tracker"}, "items_handling": 0, "uuid": "ilots-manager", "slot_data": false,
+		"tags": []string{"Tracker", "DeathLink"}, "items_handling": 0, "uuid": "ilots-manager", "slot_data": false,
 		"version": map[string]any{"major": 0, "minor": 6, "build": 8, "class": "Version"},
 	}
 	if err := wsjson.Write(ctx, c, []any{connect}); err != nil {
@@ -174,11 +186,15 @@ func (w *watch) session(ctx context.Context, room Room) error {
 
 	team, self, skippedSelf := 0, 0, false
 	for {
-		var packets []packet
-		if err := wsjson.Read(ctx, c, &packets); err != nil {
+		var raws []json.RawMessage
+		if err := wsjson.Read(ctx, c, &raws); err != nil {
 			return err
 		}
-		for _, p := range packets {
+		for _, raw := range raws {
+			var p packet
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return err
+			}
 			switch p.Cmd {
 			case "ConnectionRefused":
 				return fmt.Errorf("%w: %v", errRefused, p.Errors)
@@ -196,13 +212,20 @@ func (w *watch) session(ctx context.Context, room Room) error {
 				}
 			case "SetReply":
 				w.setStatus(team, p.Key, p.Value)
-			case "PrintJSON":
-				if p.Team != team || (p.Type != "Join" && p.Type != "Part") {
-					continue
+			case "Bounced":
+				if slices.Contains(p.Tags, "DeathLink") {
+					w.record("DeathLink", raw)
 				}
+			case "PrintJSON":
 				// The server announces our own join too; it isn't a player.
 				if p.Type == "Join" && p.Slot == self && !skippedSelf && slices.Contains(p.Tags, "Tracker") {
 					skippedSelf = true
+					continue
+				}
+				if !slices.Contains(unlogged, p.Type) {
+					w.record(cmp.Or(p.Type, "Text"), raw)
+				}
+				if p.Team != team || (p.Type != "Join" && p.Type != "Part") {
 					continue
 				}
 				w.mu.Lock()

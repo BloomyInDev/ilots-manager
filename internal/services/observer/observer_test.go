@@ -6,7 +6,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,6 +111,55 @@ func TestObserverFollowsPlayers(t *testing.T) {
 	eventually(t, "Bob offline", func() bool { return !o.States(room.ID)[2].Online })
 	if !o.States(room.ID)[2].Goal {
 		t.Error("Bob lost his goal on disconnect")
+	}
+}
+
+type recorder struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (r *recorder) record(_, typ string, payload []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, typ+" "+string(payload))
+}
+
+func (r *recorder) has(typ, text string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.events, func(e string) bool {
+		return strings.HasPrefix(e, typ+" ") && strings.Contains(e, text)
+	})
+}
+
+func TestObserverRecordsEvents(t *testing.T) {
+	r, room := startRoom(t)
+	rec := &recorder{}
+	o := &Observer{Alive: r.Running, Retry: 200 * time.Millisecond, Record: rec.record}
+	defer o.Close()
+	o.Watch(Room{ID: room.ID, Port: room.Port, Password: "pw", SlotName: "Alice"})
+	time.Sleep(time.Second)
+
+	bob := player(t, room.Port, "Bob")
+	defer func() { _ = bob.CloseNow() }()
+	eventually(t, "Bob's join", func() bool { return rec.has("Join", "Bob") })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := wsjson.Write(ctx, bob, []any{
+		map[string]any{"cmd": "Say", "text": "hello there"},
+		map[string]any{"cmd": "Bounce", "tags": []string{"DeathLink"},
+			"data": map[string]any{"time": 1700000000.5, "source": "Bob", "cause": "Bob fell in a pit"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the chat line", func() bool { return rec.has("Chat", "hello there") })
+	eventually(t, "the deathlink", func() bool { return rec.has("DeathLink", "Bob fell in a pit") })
+
+	if rec.has("Join", "Alice") || rec.has("Tutorial", "") {
+		t.Errorf("logged the observer's own connection: %v", rec.events)
 	}
 }
 
