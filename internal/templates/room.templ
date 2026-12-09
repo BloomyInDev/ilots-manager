@@ -129,7 +129,7 @@ templ island(slots []models.Slot, states map[int]observer.State) {
 		</g>
 		for _, is := range a.Islets {
 			{{ st := states[is.Slot] }}
-			<g class="islet" data-slot={ strconv.Itoa(is.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) }>
+			<g class="islet" data-slot={ strconv.Itoa(is.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) } style={ "transform-origin: " + num(is.DotX) + "px " + num(is.DotY) + "px" }>
 				<title>{ is.Label }</title>
 				<path class="land" d={ is.Path }></path>
 				<circle class="ripple" cx={ num(is.DotX) } cy={ num(is.DotY) } r="4"></circle>

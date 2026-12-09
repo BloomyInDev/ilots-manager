@@ -663,9 +663,9 @@ tr[data-state="goal"] .pstatus::before {
 	background: currentColor;
 }
 
+/* The origin is set per islet on the dot: fill-box would follow the growing ripple. */
 .islet {
-	transform-box: fill-box;
-	transform-origin: center;
+	transform-box: view-box;
 	transition: transform 0.15s ease-out;
 }
 
