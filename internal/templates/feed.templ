@@ -13,7 +13,7 @@ templ FeedLines(lines []feed.Line) {
 			<time datetime={ l.Time.Format(time.RFC3339) }>{ l.Time.Format("15:04") }</time>
 			<span class="feed-text">
 				for _, p := range l.Parts {
-					<span class={ p.Class }>{ p.Text }</span>
+					<span class={ p.Class } { itemTip(p.Class)... }>{ p.Text }</span>
 				}
 			</span>
 		</li>
@@ -28,4 +28,14 @@ templ activity(roomID string, lines []feed.Line) {
 		</ol>
 		<p class="muted feed-empty" hidden?={ len(lines) > 0 }>Nothing yet: joins, items, hints and chat show up here.</p>
 	</section>
+}
+
+// itemTip names the item category a feed or tracker class colors, for the hover tooltip.
+func itemTip(class string) templ.Attributes {
+	tips := map[string]string{"item progression": "Progression", "item useful": "Useful",
+		"item trap": "Trap", "item": "Filler"}
+	if tip, ok := tips[class]; ok {
+		return templ.Attributes{"data-tip": tip}
+	}
+	return nil
 }

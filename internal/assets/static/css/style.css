@@ -851,6 +851,23 @@ tfoot td {
 	color: var(--danger);
 }
 
+[data-tip] {
+	cursor: help;
+}
+
+.tip {
+	position: fixed;
+	z-index: 100;
+	padding: 0.25rem 0.5rem;
+	border-radius: var(--radius);
+	background: var(--text);
+	color: var(--surface);
+	font-size: 0.75rem;
+	font-weight: 600;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
 .feed li[data-type="DeathLink"] .feed-text {
 	color: var(--danger);
 }

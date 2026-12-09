@@ -15,7 +15,7 @@ func TestFeedLinesKeepSpacing(t *testing.T) {
 	if err := FeedLines(lines).Render(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(b.String(), `<span class="player">Alice</span><span class=""> sent </span><span class="item progression">Sword</span>`) {
+	if !strings.Contains(b.String(), `<span class="player">Alice</span><span class=""> sent </span><span class="item progression" data-tip="Progression">Sword</span>`) {
 		t.Errorf("parts lost their spacing or classes:\n%s", b.String())
 	}
 }
