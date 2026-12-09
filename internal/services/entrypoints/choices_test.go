@@ -41,7 +41,11 @@ func addresses(t *testing.T, s *Service, roomID string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.Join(addrs, " ")
+	var vals []string
+	for _, a := range addrs {
+		vals = append(vals, a.Value)
+	}
+	return strings.Join(vals, " ")
 }
 
 func TestRoomsFollowDefaultsUntilTheyChoose(t *testing.T) {
@@ -62,6 +66,9 @@ func TestRoomsFollowDefaultsUntilTheyChoose(t *testing.T) {
 	}
 	if got := addresses(t, s, "abc"); got != "abc.ap.test:443 vps.test:41000" {
 		t.Errorf("vps turned on while running: %q", got)
+	}
+	if addrs, _ := s.Addresses("abc"); addrs[1].Label != "VPS" || addrs[1].Encrypted {
+		t.Errorf("vps address = %+v, want its label and not encrypted", addrs[1])
 	}
 
 	if err := s.Set("abc", "vps", false, true); err != nil {

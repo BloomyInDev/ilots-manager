@@ -152,7 +152,11 @@ func TestProxy(t *testing.T) {
 	}
 
 	addrs, err := eps.Addresses(room.ID)
-	if got, want := strings.Join(addrs, " "), "abcd2345.ap.test:443 vps.test:"+strconv.Itoa(poolPort)+" "+ipAddr; err != nil ||
+	var vals []string
+	for _, a := range addrs {
+		vals = append(vals, a.Value)
+	}
+	if got, want := strings.Join(vals, " "), "abcd2345.ap.test:443 vps.test:"+strconv.Itoa(poolPort)+" "+ipAddr; err != nil ||
 		got != want {
 		t.Errorf("addresses = %q, want %q (err %v)", got, want, err)
 	}

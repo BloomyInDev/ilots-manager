@@ -140,8 +140,15 @@ func (s *Service) Release(roomID string) error {
 	return s.DB.ReleaseLeases(roomID, wake)
 }
 
+// Address is one place players connect to, named by its entry point's label.
+type Address struct {
+	Label     string
+	Value     string
+	Encrypted bool
+}
+
 // Addresses are what players type in their client, in configuration order.
-func (s *Service) Addresses(roomID string) ([]string, error) {
+func (s *Service) Addresses(roomID string) ([]Address, error) {
 	leases, err := s.DB.ActiveLeases(roomID)
 	if err != nil {
 		return nil, err
@@ -154,7 +161,7 @@ func (s *Service) Addresses(roomID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out []Address
 	for _, e := range s.List {
 		if !on[e.Name] {
 			continue
@@ -173,11 +180,11 @@ func (s *Service) Addresses(roomID string) ([]string, error) {
 	return out, nil
 }
 
-func shown(e config.Entrypoint, addr string) string {
+func shown(e config.Entrypoint, addr string) Address {
 	if e.TLS {
-		return "wss://" + addr
+		addr = "wss://" + addr
 	}
-	return addr
+	return Address{Label: e.Label, Value: addr, Encrypted: e.TLS}
 }
 
 func address(e config.Entrypoint, slot string) (string, bool) {

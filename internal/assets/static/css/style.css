@@ -448,8 +448,40 @@ body:has(.tracker-page) .topbar-inner {
 	gap: 1rem;
 }
 
+.addresses {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.addresses li + li {
+	margin-top: 0.75rem;
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--line);
+}
+
+.address-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+
+.address-label {
+	font-size: 0.875rem;
+	color: var(--muted);
+}
+
+/* One line, scrolled rather than broken: players copy it whole. */
 .sidebar .address {
-	font-size: 1.375rem;
+	display: block;
+	font-size: 1rem;
+	white-space: nowrap;
+	overflow-x: auto;
+}
+
+.addresses .hint {
+	margin: 0.25rem 0 0;
 }
 
 .sidebar-actions {

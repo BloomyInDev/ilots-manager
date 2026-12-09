@@ -162,7 +162,9 @@ func (s *Service) SetEntrypoint(id, name string, enabled bool) error {
 }
 
 // Addresses are where players connect; a wake pool only has one for a running room.
-func (s *Service) Addresses(id string) ([]string, error) { return s.Entrypoints.Addresses(id) }
+func (s *Service) Addresses(id string) ([]entrypoints.Address, error) {
+	return s.Entrypoints.Addresses(id)
+}
 
 // Multidata is kept next to the seed at upload; rooms from before that get it on first use.
 func (s *Service) Multidata(ctx context.Context, id string) (apexport.Multidata, error) {

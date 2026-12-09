@@ -5,9 +5,9 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
@@ -18,7 +18,7 @@ type RoomView struct {
 	Room    models.Room
 	Slots   []models.Slot
 	Files   []rooms.File
-	Addresses []string
+	Addresses []entrypoints.Address
 	Running bool
 	// WakeError is why the server could not be started, shown instead of the connect box.
 	WakeError string
@@ -36,7 +36,7 @@ type ManageView struct {
 	Running bool
 	Spoiler   string
 	Log       string
-	Addresses []string
+	Addresses []entrypoints.Address
 	Modules   []ModuleRow
 	// Entrypoints is only shown when there is a choice, more than one.
 	Entrypoints []EntrypointChoice
@@ -90,12 +90,9 @@ func stateLabel(s observer.State) string {
 	return "Offline"
 }
 
-// splitAddress lets the address wrap before the port rather than inside it.
-func splitAddress(addr string) (string, string) {
-	if i := strings.LastIndex(addr, ":"); i > 0 {
-		return addr[:i], addr[i:]
-	}
-	return addr, ""
+// anyEncrypted: the plain addresses only need a warning when an encrypted one is there instead.
+func anyEncrypted(addrs []entrypoints.Address) bool {
+	return slices.ContainsFunc(addrs, func(a entrypoints.Address) bool { return a.Encrypted })
 }
 
 func onCount(choices []EntrypointChoice) int {
@@ -143,6 +140,23 @@ templ island(slots []models.Slot, states map[int]observer.State) {
 			</g>
 		}
 	</svg>
+}
+
+templ addressList(addrs []entrypoints.Address) {
+	<ul class="addresses">
+		for _, a := range addrs {
+			<li>
+				<div class="address-head">
+					<span class="address-label">{ a.Label }</span>
+					<button class="btn btn-quiet btn-sm copy" type="button" data-copy={ a.Value }>Copy</button>
+				</div>
+				<code class="address">{ a.Value }</code>
+				if !a.Encrypted && anyEncrypted(addrs) {
+					<p class="hint">Unencrypted: only for games that can't use <code>wss://</code>.</p>
+				}
+			</li>
+		}
+	</ul>
 }
 
 templ roomCrumbs(room models.Room) {
@@ -193,10 +207,7 @@ templ RoomPage(v RoomView) {
 							<p class="alert" role="alert">Every game address is taken by another room: try again once one sleeps.</p>
 						} else {
 							<p class="hint">Connect to</p>
-							for _, addr := range v.Addresses {
-								{{ host, port := splitAddress(addr) }}
-								<p class="address">{ host }<wbr/>{ port }</p>
-							}
+							@addressList(v.Addresses)
 						}
 						if v.Room.Password != "" {
 							<p class="hint">Your client asks for the room password: the same one as this page.</p>
@@ -277,6 +288,7 @@ templ RoomPage(v RoomView) {
 			</div>
 		</div>
 		<script src="/static/js/players.js" defer></script>
+		<script src="/static/js/copy.js" defer></script>
 		<script src="/static/js/live.js" defer></script>
 		<script src="/static/js/panels.js" defer></script>
 	}
@@ -301,7 +313,7 @@ templ RoomManage(v ManageView) {
 						<span class="muted">None right now</span>
 					}
 					for _, addr := range v.Addresses {
-						<code>{ addr }</code>
+						<span class="muted">{ addr.Label }:</span> <code>{ addr.Value }</code>
 						<br/>
 					}
 				</dd>

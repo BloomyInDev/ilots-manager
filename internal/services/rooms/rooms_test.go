@@ -122,7 +122,11 @@ func TestWakeLeasesAnAddress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Join(addrs, " ")
+		var vals []string
+		for _, a := range addrs {
+			vals = append(vals, a.Value)
+		}
+		return strings.Join(vals, " ")
 	}
 
 	if _, err := s.Wake(ctx, first); err != nil {

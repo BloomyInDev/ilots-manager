@@ -73,15 +73,3 @@ func TestBlobIsStablePerGame(t *testing.T) {
 		t.Fatal("two games drew the same shape")
 	}
 }
-
-func TestSplitAddress(t *testing.T) {
-	for in, want := range map[string][2]string{
-		"archipelago.gg:51619": {"archipelago.gg", ":51619"},
-		"[::1]:38281":          {"[::1]", ":38281"},
-		"nohost":               {"nohost", ""},
-	} {
-		if h, p := splitAddress(in); h != want[0] || p != want[1] {
-			t.Errorf("splitAddress(%q) = %q, %q", in, h, p)
-		}
-	}
-}
