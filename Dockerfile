@@ -13,6 +13,7 @@ RUN go tool templ generate \
 	&& CGO_ENABLED=0 go build -ldflags="-s -w" -o /out/ilots-manager ./cmd/server \
 	&& mkdir -p /out/modules \
 	&& for dir in modules/*/; do \
+		[ "$dir" = modules/sdk/ ] && continue; \
 		(cd "$dir" && GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o "/out/modules/$(basename "$dir").wasm" .) || exit 1; \
 	done
 
