@@ -159,6 +159,7 @@ ABI v1, JSON in, JSON out:
   (250 ms), waiting for the module included. On an error or a timeout the module's policy applies:
   `open` hands the bounce on unchanged, `closed` drops it. The manifest's `bounce_failure` sets it,
   `modules.bounce_failure.<id>` overrides it, and `open` is the default.
+- `modules/deathlink` answers `!deaths` with each player's total, to the sender only.
 - `modules/traps` counts the traps each slot receives: an `ItemSend` whose `item.flags` has bit 4
   set, counted for its `receiving` slot under the name of the event's item part.
 - `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world) as an

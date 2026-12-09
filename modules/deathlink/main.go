@@ -48,8 +48,9 @@ func save(st state) {
 
 //go:wasmexport manifest
 func manifest() int32 {
-	_ = pdk.OutputJSON(sdk.Manifest{Name: "Deathlink counter", Version: "1.0.0",
-		Events: []string{"DeathLink"}, Panel: true, Routes: true})
+	_ = pdk.OutputJSON(sdk.Manifest{Name: "Deathlink counter", Version: "1.1.0",
+		Events: []string{"DeathLink"}, Panel: true, Routes: true,
+		Commands: []sdk.Command{{Name: "deaths", Help: "Deaths per player"}}})
 	return 0
 }
 
@@ -84,6 +85,30 @@ func onEvent() int32 {
 			total += n
 		}
 		actions = append(actions, sdk.Say(fmt.Sprintf("%s's %s death (%d in this room)", source, ordinal(st.Counts[source]), total)))
+	}
+	_ = pdk.OutputJSON(actions)
+	return 0
+}
+
+//go:wasmexport on_command
+func onCommand() int32 {
+	var in sdk.CommandInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	st := load()
+	if len(st.Counts) == 0 {
+		_ = pdk.OutputJSON([]sdk.Action{sdk.Reply("Nobody has died yet.")})
+		return 0
+	}
+	total := 0
+	for _, n := range st.Counts {
+		total += n
+	}
+	actions := []sdk.Action{sdk.Reply(fmt.Sprintf("Deaths in this room: %d", total))}
+	for _, c := range ranking(st) {
+		actions = append(actions, sdk.Reply(fmt.Sprintf("%s: %d", c.Player, c.Deaths)))
 	}
 	_ = pdk.OutputJSON(actions)
 	return 0
