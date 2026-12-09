@@ -3,6 +3,7 @@ package handlers
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/a-h/templ"
 
@@ -28,6 +29,9 @@ type Handlers struct {
 	Local  *auth.Local
 	OIDC   *auth.OIDC
 	Config config.Config
+	// Started is when the server started, for uptime.
+	Started   time.Time
+	apVersion apVersion
 }
 
 func render(w http.ResponseWriter, r *http.Request, status int, c templ.Component) {

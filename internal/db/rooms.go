@@ -104,3 +104,19 @@ func (db *DB) DeleteRoom(id string) error {
 	}
 	return nil
 }
+
+// PlayerCounts is each room's number of player slots, groups and spectators left out.
+func (db *DB) PlayerCounts() (map[string]int, error) {
+	var rows []struct {
+		RoomID string `db:"room_id"`
+		N      int    `db:"n"`
+	}
+	if err := db.read.Select(&rows, `SELECT room_id, COUNT(*) AS n FROM slots WHERE type = 'player' GROUP BY room_id`); err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.RoomID] = r.N
+	}
+	return out, nil
+}

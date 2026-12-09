@@ -1,0 +1,39 @@
+package templates
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/services/feed"
+)
+
+templ AdminActivity(lines []feed.RoomLine, roomNames map[string]string) {
+	@adminLayout("Activity", "/admin/activity") {
+		<p class="muted">The newest { strconv.Itoa(len(lines)) } events of every room, newest first.</p>
+		if len(lines) == 0 {
+			<section class="panel empty"><p>Nothing recorded yet.</p></section>
+		} else {
+			<section class="panel">
+				<ol class="feed feed-all">
+					for _, l := range lines {
+						<li data-type={ l.Type }>
+							<time datetime={ l.Time.Format(time.RFC3339) }>{ l.Time.Format("Jan 2 15:04") }</time>
+							<a class="feed-room" href={ templ.SafeURL("/rooms/" + l.RoomID) }>
+								if name, ok := roomNames[l.RoomID]; ok {
+									{ name }
+								} else {
+									{ l.RoomID }
+								}
+							</a>
+							<span class="feed-text">
+								for _, p := range l.Parts {
+									<span class={ p.Class }>{ p.Text }</span>
+								}
+							</span>
+						</li>
+					}
+				</ol>
+			</section>
+		}
+	}
+}

@@ -173,9 +173,11 @@ ABI v1, JSON in, JSON out:
 - Admin under `oidc`: with `auth.oidc.admin_group` set, membership of that group decides at
   every login, and `user admin` refuses OIDC accounts. Leaving the group drops admin at the next
   login; a session already open keeps it until it ends. Unset, `user admin <name>` decides.
-- `/admin`, for admins only, is read-only and answers what the CLI does without a shell: every
-  setting as loaded at startup (`config print`), each entry point with its rooms and pool leases,
-  and the accounts (`user list`). Changes still go through `ilots.yaml`, the environment and the CLI.
+- `/admin`, for admins only, is read-only: an overview with what needs a look (a full pool, a seed
+  newer than the server, a tracker gap in the last 24 h, module failures) and one card per page.
+  The pages list every room, each entry point with its leases, the accounts with their last login,
+  the newest events of every room, and the versions, uptime and disk use. Changes still go through
+  `ilots.yaml`, the environment and the CLI.
 
 ### Entry points
 
@@ -237,7 +239,7 @@ failures and call time come from the same counters as `/admin/modules`; plus Go 
 
 | Table | Columns |
 |---|---|
-| `users` | id, username (unique, any case), oidc_sub (nullable), password_hash, admin, created_at |
+| `users` | id, username (unique, any case), oidc_sub (nullable), password_hash, admin, created_at, last_login (nullable) |
 | `sessions` | token_hash, user_id, expires_at |
 | `rooms` | id (slug), name, owner_id, password, server_password, seed_name, ap_version, created_at |
 | `leases` | entrypoint, slot (port or IP), room_id, active, last_used |

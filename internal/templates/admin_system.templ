@@ -1,0 +1,76 @@
+package templates
+
+import (
+	"strconv"
+	"time"
+)
+
+type SystemInfo struct {
+	Version     string
+	GoVersion   string
+	Archipelago string
+	Started     time.Time
+	DataDir     string
+	DBSize      int64
+	RoomsSize   int64
+	Rooms       int
+	Awake       int
+	Modules     int
+	Goroutines  int
+	Memory      uint64
+}
+
+func bytesText(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return strconv.FormatInt(n, 10) + " B"
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return strconv.FormatFloat(float64(n)/float64(div), 'f', 1, 64) + " " + string("KMGTPE"[exp]) + "iB"
+}
+
+templ AdminSystem(s SystemInfo) {
+	@adminLayout("System", "/admin/system") {
+		<section class="panel">
+			<h2>Software</h2>
+			<dl class="facts">
+				<dt>ilots-manager</dt>
+				<dd><code>{ orUnknown(s.Version) }</code></dd>
+				<dt>Archipelago</dt>
+				<dd><code>{ orUnknown(s.Archipelago) }</code></dd>
+				<dt>Go</dt>
+				<dd><code>{ s.GoVersion }</code></dd>
+				<dt>Up since</dt>
+				<dd><time datetime={ s.Started.Format(time.RFC3339) }>{ s.Started.Format("2006-01-02 15:04") }</time> <span class="muted">({ uptime(s.Started) })</span></dd>
+			</dl>
+		</section>
+		<section class="panel">
+			<h2>Load</h2>
+			<dl class="facts">
+				<dt>Rooms awake</dt>
+				<dd>{ strconv.Itoa(s.Awake) } of { strconv.Itoa(s.Rooms) }, one MultiServer each</dd>
+				<dt>Modules loaded</dt>
+				<dd>{ strconv.Itoa(s.Modules) }</dd>
+				<dt>Server memory</dt>
+				<dd>{ bytesText(int64(s.Memory)) } <span class="muted">from the Go runtime, MultiServers not included</span></dd>
+				<dt>Goroutines</dt>
+				<dd>{ strconv.Itoa(s.Goroutines) }</dd>
+			</dl>
+		</section>
+		<section class="panel">
+			<h2>Storage</h2>
+			<dl class="facts">
+				<dt>Data folder</dt>
+				<dd><code>{ s.DataDir }</code></dd>
+				<dt>Database</dt>
+				<dd>{ bytesText(s.DBSize) }</dd>
+				<dt>Room files</dt>
+				<dd>{ bytesText(s.RoomsSize) }</dd>
+			</dl>
+		</section>
+	}
+}

@@ -70,3 +70,18 @@ func TestDeleteRoomCascadesSlots(t *testing.T) {
 		t.Errorf("slots left after delete: %+v", left)
 	}
 }
+
+func TestPlayerCounts(t *testing.T) {
+	database := openTest(t)
+	slots := []models.Slot{{Slot: 1, Name: "A", Type: "player"}, {Slot: 2, Name: "B", Type: "player"},
+		{Slot: 3, Name: "G", Type: "group"}}
+	if err := database.CreateRoom(testRoom("abc"), slots); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.CreateRoom(testRoom("def"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.PlayerCounts(); err != nil || n["abc"] != 2 || n["def"] != 0 {
+		t.Errorf("players = %v, %v", n, err)
+	}
+}

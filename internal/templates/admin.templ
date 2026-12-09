@@ -5,15 +5,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloomyindev/ilots-manager/internal/config"
+	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 )
 
 var adminPages = []struct{ Path, Title string }{
-	{"/admin", "Settings"},
+	{"/admin", "Overview"},
+	{"/admin/rooms", "Rooms"},
 	{"/admin/entrypoints", "Entry points"},
 	{"/admin/users", "Users"},
+	{"/admin/activity", "Activity"},
 	{"/admin/modules", "Modules"},
+	{"/admin/system", "System"},
 }
 
 func current(on bool) templ.Attributes {
@@ -37,61 +41,120 @@ templ adminLayout(title, path string) {
 	}
 }
 
-// SettingsSection groups settings by their top-level YAML key.
-type SettingsSection struct {
-	Name     string
-	Settings []config.Setting
+// Problem is something an admin should look at; Link is the page to look at it on.
+type Problem struct {
+	Text string
+	Link string
 }
 
-func SettingsSections(settings []config.Setting) []SettingsSection {
-	var out []SettingsSection
-	index := map[string]int{}
-	for _, s := range settings {
-		name, _, _ := strings.Cut(s.Key, ".")
-		name, _, _ = strings.Cut(name, "[")
-		i, ok := index[name]
-		if !ok {
-			i, index[name] = len(out), len(out)
-			out = append(out, SettingsSection{Name: name})
-		}
-		out[i].Settings = append(out[i].Settings, s)
+type Overview struct {
+	Problems       []Problem
+	Rooms          int
+	Awake          int
+	Online         int
+	Usage          []entrypoints.Usage
+	Users          int
+	Admins         int
+	LastLogin      models.User
+	LastEvent      models.Event
+	LastEventRoom  string
+	Modules        int
+	ModuleFailures int
+	Version        string
+	Archipelago    string
+	Started        time.Time
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
 	}
-	return out
+	return strconv.Itoa(n) + " " + many
 }
 
-templ AdminSettings(sections []SettingsSection) {
-	@adminLayout("Settings", "/admin") {
-		<p class="muted">As loaded at startup: the environment wins over <code>ilots.yaml</code>, which wins over the default. Changes take a restart.</p>
-		for _, sec := range sections {
-			<section class="panel">
-				<h2>{ sec.Name }</h2>
-				<div class="table-wrap">
-					<table class="settings">
-						<thead>
-							<tr><th>Setting</th><th>Value</th><th>From</th></tr>
-						</thead>
-						<tbody>
-							for _, s := range sec.Settings {
-								<tr>
-									<td>
-										<code>{ s.Key }</code>
-										<small class="env">
-											if s.Env != "" {
-												{ s.Env }
-											} else {
-												YAML only
-											}
-										</small>
-									</td>
-									<td class="value">{ s.Value }</td>
-									<td class={ templ.KV("muted", s.Source == "default") }>{ s.Source }</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
+func uptime(since time.Time) string {
+	d := time.Since(since)
+	switch {
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + " min"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + " h"
+	}
+	return strconv.Itoa(int(d.Hours()/24)) + " days"
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
+}
+
+templ card(href, title string) {
+	<a class="card" href={ templ.SafeURL(href) }>
+		<h2>{ title }</h2>
+		{ children... }
+	</a>
+}
+
+templ AdminOverview(v Overview) {
+	@adminLayout("Admin", "/admin") {
+		if len(v.Problems) > 0 {
+			<section class="panel problems">
+				<h2>Needs a look</h2>
+				<ul>
+					for _, p := range v.Problems {
+						<li><a href={ templ.SafeURL(p.Link) }>{ p.Text }</a></li>
+					}
+				</ul>
 			</section>
+		} else {
+			<p class="all-good">Nothing needs a look.</p>
 		}
+		<div class="cards">
+			@card("/admin/rooms", "Rooms") {
+				<p class="big">{ strconv.Itoa(v.Awake) } <span class="muted">awake of { strconv.Itoa(v.Rooms) }</span></p>
+				<p class="muted">{ plural(v.Online, "player", "players") } online</p>
+			}
+			@card("/admin/entrypoints", "Entry points") {
+				<ul class="card-list">
+					for _, u := range v.Usage {
+						<li>
+							{ u.Entrypoint.Label }
+							<span class="muted">
+								if u.Entrypoint.Pool() {
+									{ strconv.Itoa(u.Free) } of { strconv.Itoa(len(u.Entrypoint.Slots())) } free
+								} else {
+									{ plural(u.Rooms, "room", "rooms") }
+								}
+							</span>
+						</li>
+					}
+				</ul>
+			}
+			@card("/admin/users", "Users") {
+				<p class="big">{ strconv.Itoa(v.Users) } <span class="muted">{ plural(v.Admins, "admin", "admins") }</span></p>
+				if !v.LastLogin.LastLogin.IsZero() {
+					<p class="muted">Last login: { v.LastLogin.Username }, { ago(v.LastLogin.LastLogin) }</p>
+				}
+			}
+			@card("/admin/activity", "Activity") {
+				if v.LastEvent.ID == 0 {
+					<p class="muted">Nothing recorded yet.</p>
+				} else {
+					<p class="big">{ ago(v.LastEvent.Time) }</p>
+					<p class="muted">Last event: { v.LastEvent.Type } in { orUnknown(v.LastEventRoom) }</p>
+				}
+			}
+			@card("/admin/modules", "Modules") {
+				<p class="big">{ strconv.Itoa(v.Modules) } <span class="muted">loaded</span></p>
+				<p class={ "muted", templ.KV("bad", v.ModuleFailures > 0) }>{ plural(v.ModuleFailures, "failure", "failures") } since startup</p>
+			}
+			@card("/admin/system", "System") {
+				<p class="big">{ orUnknown(v.Version) }</p>
+				<p class="muted">Archipelago { orUnknown(v.Archipelago) } · up { uptime(v.Started) }</p>
+			}
+		</div>
 	}
 }
 

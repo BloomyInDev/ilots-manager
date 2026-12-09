@@ -180,6 +180,7 @@ func serve(cfg config.Config) error {
 		Local:   local,
 		OIDC:    oidcLogin,
 		Config:  cfg,
+		Started: time.Now(),
 	}
 
 	srv := &http.Server{Addr: cfg.Server.Addr, Handler: h.Router(static), ReadHeaderTimeout: 10 * time.Second}

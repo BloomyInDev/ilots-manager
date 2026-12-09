@@ -1,0 +1,83 @@
+package templates
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
+)
+
+type AdminRoom struct {
+	Room         models.Room
+	Owner        string
+	Awake        bool
+	Online       int
+	Players      int
+	Reach        []entrypoints.Reach
+	LastActivity time.Time
+}
+
+templ AdminRooms(rows []AdminRoom, owner string) {
+	@adminLayout("Rooms", "/admin/rooms") {
+		if owner != "" {
+			<p class="muted">Rooms owned by <strong>{ owner }</strong> · <a href="/admin/rooms">show all</a></p>
+		}
+		if len(rows) == 0 {
+			<section class="panel empty"><p>No rooms.</p></section>
+		} else {
+			<div class="table-wrap">
+				<table>
+					<thead>
+						<tr>
+							<th>Room</th>
+							<th>Owner</th>
+							<th>Status</th>
+							<th class="center">Online</th>
+							<th>Reached at</th>
+							<th class="nowrap">Last activity</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, row := range rows {
+							<tr>
+								<td>
+									<a class="nowrap" href={ templ.SafeURL("/rooms/" + row.Room.ID) }><strong>{ row.Room.Name }</strong></a>
+									<small class="sub">Archipelago { row.Room.APVersion } · created { row.Room.CreatedAt.Format("2006-01-02") }</small>
+								</td>
+								<td>
+									if row.Owner != "" {
+										<a href={ templ.SafeURL("/admin/rooms?owner=" + row.Owner) }>{ row.Owner }</a>
+									} else {
+										<span class="muted">nobody</span>
+									}
+								</td>
+								<td>
+									if row.Awake {
+										<span class="status running">awake</span>
+									} else {
+										<span class="status">asleep</span>
+									}
+								</td>
+								<td class="center nowrap">{ strconv.Itoa(row.Online) } / { strconv.Itoa(row.Players) }</td>
+								<td>
+									for _, re := range row.Reach {
+										<div class="reach">
+											if re.Address.Value != "" {
+												<code>{ re.Address.Value }</code>
+											} else {
+												<span class="muted small">no address yet</span>
+											}
+											<small class="sub">{ re.Entrypoint.Label }</small>
+										</div>
+									}
+								</td>
+								<td class="nowrap">{ ago(row.LastActivity) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+}

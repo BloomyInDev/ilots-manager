@@ -2,13 +2,15 @@ package templates
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
 type UserRow struct {
-	User  models.User
-	Rooms int
+	User     models.User
+	Rooms    int
+	Sessions int
 }
 
 templ AdminUsers(rows []UserRow, adminGroup string) {
@@ -22,7 +24,7 @@ templ AdminUsers(rows []UserRow, adminGroup string) {
 		<div class="table-wrap">
 			<table>
 				<thead>
-					<tr><th>Username</th><th>Login</th><th>Role</th><th class="center">Rooms</th><th>Created</th></tr>
+					<tr><th>Username</th><th>Login</th><th>Role</th><th class="center">Rooms</th><th>Last login</th><th class="center">Sessions</th><th>Created</th></tr>
 				</thead>
 				<tbody>
 					for _, row := range rows {
@@ -40,8 +42,22 @@ templ AdminUsers(rows []UserRow, adminGroup string) {
 									admin
 								}
 							</td>
-							<td class="center">{ strconv.Itoa(row.Rooms) }</td>
-							<td>{ row.User.CreatedAt.Format("2006-01-02 15:04") }</td>
+							<td class="center">
+								if row.Rooms > 0 {
+									<a href={ templ.SafeURL("/admin/rooms?owner=" + row.User.Username) }>{ strconv.Itoa(row.Rooms) }</a>
+								} else {
+									0
+								}
+							</td>
+							<td>
+								if row.User.LastLogin.IsZero() {
+									<span class="muted">not seen</span>
+								} else {
+									<time datetime={ row.User.LastLogin.Format(time.RFC3339) } title={ row.User.LastLogin.Format("2006-01-02 15:04") }>{ ago(row.User.LastLogin) }</time>
+								}
+							</td>
+							<td class="center">{ strconv.Itoa(row.Sessions) }</td>
+							<td>{ row.User.CreatedAt.Format("2006-01-02") }</td>
 						</tr>
 					}
 				</tbody>
