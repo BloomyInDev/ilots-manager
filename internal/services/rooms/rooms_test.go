@@ -37,7 +37,7 @@ func testService(t *testing.T) *Service {
 	}
 	archipelago := "../../../third_party/archipelago"
 	eps := &entrypoints.Service{DB: database, List: []config.Entrypoint{
-		{Type: config.Domain, Name: "domain", Host: "{room}.ap.test", PublicPort: 38281},
+		{Type: config.Domain, Name: "domain", Host: "{room}.ap.test", PublicPort: 38281, TLS: true},
 		{Type: config.PortPool, Name: "vps", PublicHost: "vps.test", Ports: []int{41000}, Lease: config.LeaseWake},
 	}}
 	run := &runner.Runner{Python: python, Archipelago: archipelago, IdleShutdown: time.Hour,
@@ -131,10 +131,10 @@ func TestWakeLeasesAnAddress(t *testing.T) {
 	if _, err := s.Wake(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := addresses(first.ID), first.ID+".ap.test:38281 vps.test:41000"; got != want {
+	if got, want := addresses(first.ID), "wss://"+first.ID+".ap.test:38281 vps.test:41000"; got != want {
 		t.Errorf("first: %q, want %q", got, want)
 	}
-	if got, want := addresses(second.ID), second.ID+".ap.test:38281"; got != want {
+	if got, want := addresses(second.ID), "wss://"+second.ID+".ap.test:38281"; got != want {
 		t.Errorf("second, pool full: %q, want %q", got, want)
 	}
 

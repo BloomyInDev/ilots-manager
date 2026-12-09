@@ -51,6 +51,7 @@ modules:
 #     host: "{room}.ap.example.org"
 #     listen: 127.0.0.1:38280           # Traefik sends *.ap.example.org here
 #     public_port: 38281                # what players type after the hostname
+#     tls: true                         # a proxy in front terminates TLS: addresses show as wss://
 #   - type: port_pool
 #     name: vps
 #     public_host: vps.example.org

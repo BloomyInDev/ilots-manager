@@ -109,6 +109,7 @@ entrypoints:
     host: "{room}.ap.example.org"
     listen: 127.0.0.1:9000
     public_port: 443
+    tls: true
   - type: port_pool
     name: vps
     public_host: vps.example.org
@@ -130,11 +131,11 @@ entrypoints:
 	if len(eps) != 5 {
 		t.Fatalf("entrypoints = %+v", eps)
 	}
-	if d := eps[0]; d.Name != "domain" || d.PublicPort != 443 || d.Pool() {
+	if d := eps[0]; d.Name != "domain" || d.PublicPort != 443 || !d.TLS || d.Pool() {
 		t.Errorf("domain = %+v", d)
 	}
 	if p := eps[1]; len(p.Ports) != 4 || p.Ports[3] != 40003 || p.ListenIP != "0.0.0.0" || p.Lease != LeaseWake ||
-		p.PublicPorts[0] != 50000 {
+		p.PublicPorts[0] != 50000 || p.TLS {
 		t.Errorf("vps = %+v", p)
 	}
 	if p := eps[2]; len(p.Ports) != 2 || p.Lease != LeasePermanent {

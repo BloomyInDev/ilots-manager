@@ -43,6 +43,9 @@ type Entrypoint struct {
 	IPs   []netip.Addr
 	Port  int
 	Lease string
+	// TLS: a proxy in front terminates TLS, so addresses are shown as wss://. The Archipelago client
+	// tries ws:// on an address without a scheme and never falls back to wss:// on an HTTP error.
+	TLS bool
 }
 
 func (e Entrypoint) Pool() bool { return e.Type != Domain }
@@ -81,6 +84,7 @@ type rawEntrypoint struct {
 	IPs         ipSet   `yaml:"ips"`
 	Port        int     `yaml:"port"`
 	Lease       string  `yaml:"lease"`
+	TLS         bool    `yaml:"tls"`
 }
 
 // portSet reads `{from: 1, to: 9}`, `[1, 5, 9]` or "1-9".
@@ -200,7 +204,7 @@ func parseEntrypoints(raws []rawEntrypoint) ([]Entrypoint, error) {
 	for i, r := range raws {
 		e := Entrypoint{Type: r.Type, Name: r.Name, Host: r.Host, Listen: r.Listen, PublicPort: r.PublicPort,
 			ListenIP: r.ListenIP, PublicHost: r.PublicHost, Ports: r.Ports, PublicPorts: r.PublicPorts,
-			IPs: r.IPs, Port: r.Port, Lease: r.Lease}
+			IPs: r.IPs, Port: r.Port, Lease: r.Lease, TLS: r.TLS}
 		if e.Name == "" {
 			e.Name = e.Type
 		}
@@ -280,6 +284,13 @@ func hasDuplicate[T comparable](items []T) bool {
 
 // describe is one entry point as `config print` shows it.
 func (e Entrypoint) describe() string {
+	if e.TLS {
+		return e.describeType() + ", shown as wss://"
+	}
+	return e.describeType()
+}
+
+func (e Entrypoint) describeType() string {
 	switch e.Type {
 	case Domain:
 		return fmt.Sprintf("domain %s on %s, public port %d", e.Host, e.Listen, e.PublicPort)

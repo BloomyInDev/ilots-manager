@@ -190,6 +190,9 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
   so the same address usually comes back. `permanent` keeps it while the room exists.
 - A connection to a slot wakes the room that holds it or held it last, so a sleeping room is
   reachable from its old address. A browser opening a game address is sent to the room page.
+- `tls: true` on any entry point shows its addresses as `wss://…`, for a proxy in front that
+  terminates TLS. Without a scheme the Archipelago client connects with `ws://`, and it falls back
+  to `wss://` only on a reply it can't parse, not on the HTTP error a TLS proxy sends to plain HTTP.
 - `public_ports` maps pool ports to what a forwarder in front (a VPS) exposes, when they differ.
   The forwarder itself stays out of this app: it forwards the whole pool statically.
 - The proxy relays websocket messages, not bytes, compressed on both legs when the client asks.

@@ -83,16 +83,23 @@ func (s *Service) Addresses(roomID string) ([]string, error) {
 	for _, e := range s.List {
 		if !e.Pool() {
 			host := strings.Replace(e.Host, roomPlaceholder, roomID, 1)
-			out = append(out, net.JoinHostPort(host, strconv.Itoa(e.PublicPort)))
+			out = append(out, shown(e, net.JoinHostPort(host, strconv.Itoa(e.PublicPort))))
 			continue
 		}
 		if slot, ok := held[e.Name]; ok {
 			if addr, ok := address(e, slot); ok {
-				out = append(out, addr)
+				out = append(out, shown(e, addr))
 			}
 		}
 	}
 	return out, nil
+}
+
+func shown(e config.Entrypoint, addr string) string {
+	if e.TLS {
+		return "wss://" + addr
+	}
+	return addr
 }
 
 func address(e config.Entrypoint, slot string) (string, bool) {
