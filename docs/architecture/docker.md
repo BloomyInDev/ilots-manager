@@ -9,6 +9,10 @@ git submodule update --init third_party/archipelago
 docker build -t ilots-manager .
 ```
 
+CI (`.github/workflows/image.yml`) builds it on every pull request and pushes
+`ghcr.io/bloomyindev/ilots-manager` from master (`edge`, `sha-<short>`) and from `v*` tags
+(`1.2.3`, `1.2`). amd64 only: kivy builds from source, far too slow under QEMU for arm64.
+
 ## Image
 
 - Alpine, three stages: Go (binary, templ, modules), Python (venv, `_speedups` compiled), runtime.
