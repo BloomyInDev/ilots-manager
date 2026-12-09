@@ -104,3 +104,19 @@ func TestPlayer(t *testing.T) {
 		t.Errorf("slot 9: err = %v", err)
 	}
 }
+
+func TestStartingItemClass(t *testing.T) {
+	d := newData(apexport.Multidata{
+		Slots: []apexport.Slot{{Slot: 1, Name: "Alice", Game: "G", Type: "player"}},
+		Locations: map[string]map[string]apexport.Placement{
+			"1": {"10": {Item: 5, Receiver: 1, Flags: 2}, "11": {Item: 5, Receiver: 1, Flags: 1}},
+		},
+		Precollected: map[string][]int64{"1": {5, 6}},
+	})
+	if got := ItemClass(d.placedFlags[1][5]); got != "item progression" {
+		t.Errorf("item placed as useful and progression: class %q", got)
+	}
+	if got := ItemClass(d.placedFlags[1][6]); got != "item" {
+		t.Errorf("item never placed: class %q", got)
+	}
+}

@@ -49,6 +49,9 @@ type data struct {
 	slots     map[int]apexport.Slot
 	items     map[string]map[int64]string
 	locations map[string]map[int64]string
+	// placedFlags ORs the flags of every placed copy, by receiving slot then item: the multidata
+	// keeps no flags for starting items, so they borrow these.
+	placedFlags map[int]map[int64]int
 }
 
 func (s *Service) entry(id string) *room {
@@ -155,9 +158,18 @@ func modTime(path string) time.Time {
 
 func newData(md apexport.Multidata) *data {
 	d := &data{md: md, slots: map[int]apexport.Slot{},
-		items: map[string]map[int64]string{}, locations: map[string]map[int64]string{}}
+		items: map[string]map[int64]string{}, locations: map[string]map[int64]string{},
+		placedFlags: map[int]map[int64]int{}}
 	for _, s := range md.Slots {
 		d.slots[s.Slot] = s
+	}
+	for _, locs := range md.Locations {
+		for _, pl := range locs {
+			if d.placedFlags[pl.Receiver] == nil {
+				d.placedFlags[pl.Receiver] = map[int64]int{}
+			}
+			d.placedFlags[pl.Receiver][pl.Item] |= pl.Flags
+		}
 	}
 	for game, names := range md.Games {
 		d.items[game] = invert(names.Items)
@@ -223,6 +235,7 @@ type HintRow struct {
 	FinderSlot, ReceiverSlot int
 	Finder, Receiver         string
 	Item, Location, Game     string
+	ItemClass                string
 	Entrance                 string
 	Found                    bool
 }
@@ -239,6 +252,7 @@ type Player struct {
 
 type ItemRow struct {
 	Name      string
+	Class     string
 	Count     int
 	LastOrder int
 }
@@ -319,20 +333,23 @@ func (s *Service) Player(ctx context.Context, id string, slot int) (Player, erro
 	p.Percent = percent(p.Checked, p.Total)
 
 	// Starting items come first in the received order, as on WebHost.
-	counts, last := map[int64]int{}, map[int64]int{}
+	counts, last, flags := map[int64]int{}, map[int64]int{}, map[int64]int{}
 	order := 0
 	for _, item := range d.md.Precollected[key] {
 		counts[item]++
 		last[item] = order
+		flags[item] |= d.placedFlags[slot][item]
 		order++
 	}
 	for _, it := range sv.ReceivedItems[key] {
 		counts[it[0]]++
 		last[it[0]] = order
+		flags[it[0]] |= int(it[3])
 		order++
 	}
 	for item, n := range counts {
-		p.Items = append(p.Items, ItemRow{Name: d.itemName(slot, item), Count: n, LastOrder: last[item]})
+		p.Items = append(p.Items, ItemRow{Name: d.itemName(slot, item), Class: ItemClass(flags[item]),
+			Count: n, LastOrder: last[item]})
 	}
 	slices.SortFunc(p.Items, func(a, b ItemRow) int { return cmp.Compare(a.Name, b.Name) })
 
@@ -363,9 +380,30 @@ func (d *data) hint(sv apexport.Save, h apexport.Hint) HintRow {
 	return HintRow{
 		FinderSlot: h.FindingPlayer, ReceiverSlot: h.ReceivingPlayer,
 		Finder: d.name(sv, h.FindingPlayer), Receiver: d.name(sv, h.ReceivingPlayer),
-		Item:     d.itemName(h.ReceivingPlayer, h.Item),
-		Location: d.locationName(h.FindingPlayer, h.Location),
-		Game:     d.slots[h.FindingPlayer].Game,
-		Entrance: entrance, Found: h.Found,
+		Item:      d.itemName(h.ReceivingPlayer, h.Item),
+		Location:  d.locationName(h.FindingPlayer, h.Location),
+		ItemClass: ItemClass(h.ItemFlags),
+		Game:      d.slots[h.FindingPlayer].Game,
+		Entrance:  entrance, Found: h.Found,
 	}
+}
+
+// Item flags, from NetUtils.ItemClassification as sent on the wire.
+const (
+	flagProgression = 1
+	flagUseful      = 2
+	flagTrap        = 4
+)
+
+// ItemClass is the CSS class for an item with these flags.
+func ItemClass(flags int) string {
+	switch {
+	case flags&flagProgression != 0:
+		return "item progression"
+	case flags&flagTrap != 0:
+		return "item trap"
+	case flags&flagUseful != 0:
+		return "item useful"
+	}
+	return "item"
 }

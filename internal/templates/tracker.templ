@@ -55,7 +55,7 @@ templ hintTable(roomID string, hints []tracker.HintRow, self int) {
 							<td>
 								@hintPlayer(roomID, h.ReceiverSlot, h.Receiver, self)
 							</td>
-							<td>{ h.Item }</td>
+							<td class={ h.ItemClass }>{ h.Item }</td>
 							<td>{ h.Location }</td>
 							<td>{ h.Game }</td>
 							<td>{ h.Entrance }</td>
@@ -149,7 +149,7 @@ templ PlayerTrackerPage(room models.Room, p tracker.Player) {
 							<tbody>
 								for _, it := range p.Items {
 									<tr>
-										<td>{ it.Name }</td>
+										<td class={ it.Class }>{ it.Name }</td>
 										<td class="center">{ strconv.Itoa(it.Count) }</td>
 										<td class="center">{ strconv.Itoa(it.LastOrder) }</td>
 									</tr>

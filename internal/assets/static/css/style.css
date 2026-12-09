@@ -838,16 +838,16 @@ tfoot td {
 	color: var(--accent);
 }
 
-.feed .item.progression {
+.item.progression {
 	color: var(--gold);
 	font-weight: 600;
 }
 
-.feed .item.useful {
+.item.useful {
 	color: var(--ok);
 }
 
-.feed .item.trap {
+.item.trap {
 	color: var(--danger);
 }
 

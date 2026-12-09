@@ -73,13 +73,6 @@ type jsonPart struct {
 	Flags  int    `json:"flags"`
 }
 
-// Item flags, from NetUtils.ItemClassification as sent on the wire.
-const (
-	flagProgression = 1
-	flagUseful      = 2
-	flagTrap        = 4
-)
-
 func render(ev models.Event, n names) Line {
 	line := Line{ID: ev.ID, Time: ev.Time, Type: ev.Type}
 	if ev.Type == "DeathLink" {
@@ -116,9 +109,9 @@ func part(jp jsonPart, n names) Part {
 	case jp.Type == "player_name":
 		return Part{Text: jp.Text, Class: "player"}
 	case jp.Type == "item_id" && err == nil:
-		return Part{Text: n.Item(jp.Player, id), Class: itemClass(jp.Flags), Slot: jp.Player}
+		return Part{Text: n.Item(jp.Player, id), Class: tracker.ItemClass(jp.Flags), Slot: jp.Player}
 	case jp.Type == "item_name":
-		return Part{Text: jp.Text, Class: itemClass(jp.Flags), Slot: jp.Player}
+		return Part{Text: jp.Text, Class: tracker.ItemClass(jp.Flags), Slot: jp.Player}
 	case jp.Type == "location_id" && err == nil:
 		return Part{Text: n.Location(jp.Player, id), Class: "location", Slot: jp.Player}
 	case jp.Type == "location_name":
@@ -127,16 +120,4 @@ func part(jp jsonPart, n names) Part {
 		return Part{Text: jp.Text, Class: "entrance"}
 	}
 	return Part{Text: jp.Text}
-}
-
-func itemClass(flags int) string {
-	switch {
-	case flags&flagProgression != 0:
-		return "item progression"
-	case flags&flagTrap != 0:
-		return "item trap"
-	case flags&flagUseful != 0:
-		return "item useful"
-	}
-	return "item"
 }
