@@ -55,14 +55,27 @@ templ RoomList(rooms []RoomRow, showOwner bool) {
 	}
 }
 
-templ NewRoom(uploadError string) {
+type NewRoomView struct {
+	Error string
+	// Entrypoints is only shown when there is a choice, more than one.
+	Entrypoints []EntrypointChoice
+}
+
+// EntrypointChoice is one way players can reach a room, on or off for it.
+type EntrypointChoice struct {
+	Name  string
+	Label string
+	On    bool
+}
+
+templ NewRoom(v NewRoomView) {
 	@Layout("New room") {
 		<div class="narrow">
 			<nav class="crumbs"><a href="/">Rooms</a></nav>
 			<h1>New room</h1>
 			<form class="panel stack" method="post" action="/rooms" enctype="multipart/form-data">
-				if uploadError != "" {
-					<p class="alert" role="alert">{ uploadError }</p>
+				if v.Error != "" {
+					<p class="alert" role="alert">{ v.Error }</p>
 				}
 				<div class="field">
 					<label for="name">Name</label>
@@ -78,6 +91,15 @@ templ NewRoom(uploadError string) {
 					<input type="file" id="seed" name="seed" accept=".zip,.archipelago" required aria-describedby="seed-hint"/>
 					<p class="hint" id="seed-hint">The <code>AP_*.zip</code> from Generate, or its <code>.archipelago</code> file.</p>
 				</div>
+				if len(v.Entrypoints) > 1 {
+					<fieldset class="field choices">
+						<legend>How players connect</legend>
+						for _, e := range v.Entrypoints {
+							<label><input type="checkbox" name="entrypoint" value={ e.Name } checked?={ e.On }/> { e.Label }</label>
+						}
+						<p class="hint">Pick at least one. You can change it later on the room's manage page.</p>
+					</fieldset>
+				}
 				<button class="btn" type="submit">Create room</button>
 			</form>
 		</div>

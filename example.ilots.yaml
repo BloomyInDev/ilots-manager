@@ -48,12 +48,15 @@ modules:
 # Without this key: one permanent port_pool "default" on 38281-38380, shown as localhost.
 # entrypoints:
 #   - type: domain                      # one listener; the Host header picks the room
+#     label: Hostname, port 443         # required: what room owners pick entry points by
 #     host: "{room}.ap.example.org"
 #     listen: 127.0.0.1:38280           # Traefik sends *.ap.example.org here
 #     public_port: 38281                # what players type after the hostname
 #     tls: true                         # a proxy in front terminates TLS: addresses show as wss://
 #   - type: port_pool
 #     name: vps
+#     label: VPS port pool
+#     default: false                    # new rooms start without it; owners turn it on (default true)
 #     public_host: vps.example.org
 #     listen_ip: 0.0.0.0
 #     ports: 38281-38288                # also [38281, 38290] or {from: 38281, to: 38288}
@@ -61,5 +64,6 @@ modules:
 #     lease: wake                       # or permanent
 #   - type: ip_pool
 #     name: v6
+#     label: IPv6 address
 #     ips: 2001:db8::100/124            # also a list or "first-last"
 #     port: 38281

@@ -84,11 +84,11 @@ func TestProxy(t *testing.T) {
 
 	domainPort, poolPort, ipPort := freePort(t), freePort(t), freePort(t)
 	eps := &entrypoints.Service{DB: database, List: []config.Entrypoint{
-		{Type: config.Domain, Name: "domain", Host: "{room}.ap.test", Listen: "127.0.0.1:" + strconv.Itoa(domainPort),
+		{Type: config.Domain, Name: "domain", Label: "Domain", Default: true, Host: "{room}.ap.test", Listen: "127.0.0.1:" + strconv.Itoa(domainPort),
 			PublicPort: 443},
-		{Type: config.PortPool, Name: "vps", ListenIP: "127.0.0.1", PublicHost: "vps.test", Ports: []int{poolPort},
+		{Type: config.PortPool, Name: "vps", Label: "VPS", Default: true, ListenIP: "127.0.0.1", PublicHost: "vps.test", Ports: []int{poolPort},
 			Lease: config.LeaseWake},
-		{Type: config.IPPool, Name: "ips", IPs: []netip.Addr{netip.MustParseAddr("127.0.0.2")}, Port: ipPort,
+		{Type: config.IPPool, Name: "ips", Label: "IPs", Default: true, IPs: []netip.Addr{netip.MustParseAddr("127.0.0.2")}, Port: ipPort,
 			Lease: config.LeasePermanent},
 	}}
 	run := &runner.Runner{Python: python, Archipelago: "../../../third_party/archipelago", IdleShutdown: time.Hour,
@@ -155,6 +155,14 @@ func TestProxy(t *testing.T) {
 	if got, want := strings.Join(addrs, " "), "abcd2345.ap.test:443 vps.test:"+strconv.Itoa(poolPort)+" "+ipAddr; err != nil ||
 		got != want {
 		t.Errorf("addresses = %q, want %q (err %v)", got, want, err)
+	}
+
+	// A room that turned an entry point off is not there anymore.
+	if err := eps.Set(room.ID, "domain", false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := connect(domainAddr, "abcd2345.ap.test:443"); err == nil {
+		t.Error("domain reached the room after it turned the domain off")
 	}
 
 	// A browser opening the game address lands on the room page.

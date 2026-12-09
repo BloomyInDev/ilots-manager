@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,8 @@ import (
 )
 
 const roomPlaceholder = "{room}"
+
+var ErrNoSuchEntrypoint = errors.New("no such entry point")
 
 type Service struct {
 	DB   *db.DB
@@ -41,10 +44,78 @@ func (s *Service) Prune() error {
 	return s.DB.ReleaseAll(wake)
 }
 
-// Acquire gives the room an address in every pool that has one free.
-func (s *Service) Acquire(roomID string) error {
+// Defaults are the entry points a new room starts with. A lone entry point is always on, or
+// rooms would have no address and no way to pick one.
+func (s *Service) Defaults() map[string]bool {
+	out := make(map[string]bool, len(s.List))
 	for _, e := range s.List {
-		if !e.Pool() {
+		out[e.Name] = e.Default || len(s.List) == 1
+	}
+	return out
+}
+
+// Enabled is the room's choices over the defaults, for every configured entry point.
+func (s *Service) Enabled(roomID string) (map[string]bool, error) {
+	chosen, err := s.DB.RoomEntrypoints(roomID)
+	if err != nil {
+		return nil, err
+	}
+	out := s.Defaults()
+	for name, on := range chosen {
+		if _, ok := out[name]; ok && len(s.List) > 1 {
+			out[name] = on
+		}
+	}
+	return out, nil
+}
+
+// Allows reports whether the room takes players from this entry point.
+func (s *Service) Allows(entrypoint, roomID string) (bool, error) {
+	on, err := s.Enabled(roomID)
+	return on[entrypoint], err
+}
+
+// Choose records a new room's entry points; names not configured are ignored.
+func (s *Service) Choose(roomID string, chosen map[string]bool) error {
+	for _, e := range s.List {
+		if err := s.DB.SetRoomEntrypoint(roomID, e.Name, chosen[e.Name]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Set turns one entry point on or off for a room. Turning a pool off drops the room's address in
+// it, permanent or not; turning it on while the room runs leases one right away.
+func (s *Service) Set(roomID, name string, enabled, running bool) error {
+	i := slices.IndexFunc(s.List, func(e config.Entrypoint) bool { return e.Name == name })
+	if i < 0 {
+		return ErrNoSuchEntrypoint
+	}
+	e := s.List[i]
+	if err := s.DB.SetRoomEntrypoint(roomID, name, enabled); err != nil {
+		return err
+	}
+	switch {
+	case !e.Pool():
+		return nil
+	case !enabled:
+		return s.DB.DropLeases(roomID, name)
+	case running:
+		_, _, err := s.DB.AcquireLease(name, e.Slots(), roomID)
+		return err
+	}
+	return nil
+}
+
+// Acquire gives the room an address in every pool it uses that has one free.
+func (s *Service) Acquire(roomID string) error {
+	on, err := s.Enabled(roomID)
+	if err != nil {
+		return err
+	}
+	for _, e := range s.List {
+		if !e.Pool() || !on[e.Name] {
 			continue
 		}
 		_, ok, err := s.DB.AcquireLease(e.Name, e.Slots(), roomID)
@@ -79,8 +150,15 @@ func (s *Service) Addresses(roomID string) ([]string, error) {
 	for _, l := range leases {
 		held[l.Entrypoint] = l.Slot
 	}
+	on, err := s.Enabled(roomID)
+	if err != nil {
+		return nil, err
+	}
 	var out []string
 	for _, e := range s.List {
+		if !on[e.Name] {
+			continue
+		}
 		if !e.Pool() {
 			host := strings.Replace(e.Host, roomPlaceholder, roomID, 1)
 			out = append(out, shown(e, net.JoinHostPort(host, strconv.Itoa(e.PublicPort))))

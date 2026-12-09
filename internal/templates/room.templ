@@ -38,6 +38,8 @@ type ManageView struct {
 	Log       string
 	Addresses []string
 	Modules   []ModuleRow
+	// Entrypoints is only shown when there is a choice, more than one.
+	Entrypoints []EntrypointChoice
 }
 
 type ModuleRow struct {
@@ -94,6 +96,16 @@ func splitAddress(addr string) (string, string) {
 		return addr[:i], addr[i:]
 	}
 	return addr, ""
+}
+
+func onCount(choices []EntrypointChoice) int {
+	n := 0
+	for _, c := range choices {
+		if c.On {
+			n++
+		}
+	}
+	return n
 }
 
 func consolePlaceholder(running bool) string {
@@ -307,6 +319,28 @@ templ RoomManage(v ManageView) {
 				</dd>
 			</dl>
 		</section>
+		if len(v.Entrypoints) > 1 {
+			<section class="panel">
+				<h2>Entry points</h2>
+				<p class="muted">How players reach this room. Turning a port pool off gives its address back to other rooms.</p>
+				<ul class="module-list">
+					for _, e := range v.Entrypoints {
+						<li>
+							<strong>{ e.Label }</strong>
+							<form method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/entrypoints/" + e.Name) }>
+								if e.On {
+									<input type="hidden" name="enable" value="false"/>
+									<button class="btn btn-quiet btn-sm" type="submit" disabled?={ onCount(v.Entrypoints) == 1 }>Turn off</button>
+								} else {
+									<input type="hidden" name="enable" value="true"/>
+									<button class="btn btn-sm" type="submit">Turn on</button>
+								}
+							</form>
+						</li>
+					}
+				</ul>
+			</section>
+		}
 		<section class="panel">
 			<h2>Modules</h2>
 			if len(v.Modules) == 0 {

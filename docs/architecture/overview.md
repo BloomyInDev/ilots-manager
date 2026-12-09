@@ -177,6 +177,12 @@ ABI v1, JSON in, JSON out:
 `entrypoints:` in `ilots.yaml` lists the ways players reach rooms; several of any type mix freely.
 Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
 
+- Each room picks its entry points, at creation and on its manage page, by their required `label`.
+  A room that never chose (made before this, or an entry point added later) follows each entry
+  point's `default` (true unless set). A lone entry point is always on, and a room keeps at least one.
+- A room takes no lease in a pool it turned off and the proxy refuses it there; turning a pool off
+  drops its lease, even a permanent one, and turning it on while the room runs leases one at once.
+
 | Type | Listens on | Player types | Room found by |
 |---|---|---|---|
 | `domain` | `listen`, one address for every room | `<id>.ap.example.org:<public_port>` | the `{room}` part of the Host header |
@@ -230,6 +236,7 @@ failures and call time come from the same counters as `/admin/modules`; plus Go 
 | `slots` | room_id, slot, name, game, type |
 | `events` | id, room_id, ts, type, payload (JSON) |
 | `room_modules` | room_id, module (a row means enabled) |
+| `room_entrypoints` | room_id, entrypoint, enabled (no row: the entry point's `default`) |
 | `module_kv` | module, room_id, key, value |
 
 `rooms.password` and `server_password` are stored in clear: MultiServer needs them as

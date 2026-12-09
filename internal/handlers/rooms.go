@@ -19,6 +19,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
@@ -48,6 +49,7 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.Get("/{id}/tracker/{slot}", h.playerTracker)
 	r.Get("/{id}/files/{name}", h.roomFile)
 	r.With(h.requireManager).Post("/{id}/modules/{module}", h.toggleModule)
+	r.With(h.requireManager).Post("/{id}/entrypoints/{name}", h.toggleEntrypoint)
 	r.Get("/{id}/m/{module}", h.moduleRoute)
 	r.Get("/{id}/m/{module}/*", h.moduleRoute)
 	r.Post("/{id}/m/{module}/*", h.moduleRoute)
@@ -106,11 +108,40 @@ func (h *Handlers) home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) newRoomForm(w http.ResponseWriter, r *http.Request) {
-	render(w, r, http.StatusOK, templates.NewRoom(""))
+	render(w, r, http.StatusOK, templates.NewRoom(h.newRoomView("")))
 }
 
 func (h *Handlers) refuseUpload(w http.ResponseWriter, r *http.Request, status int, msg string) {
-	render(w, r, status, templates.NewRoom(msg))
+	render(w, r, status, templates.NewRoom(h.newRoomView(msg)))
+}
+
+func (h *Handlers) newRoomView(msg string) templates.NewRoomView {
+	return templates.NewRoomView{Error: msg, Entrypoints: h.entrypointChoices(h.Rooms.Entrypoints.Defaults())}
+}
+
+func (h *Handlers) entrypointChoices(on map[string]bool) []templates.EntrypointChoice {
+	var out []templates.EntrypointChoice
+	for _, e := range h.Rooms.Entrypoints.List {
+		out = append(out, templates.EntrypointChoice{Name: e.Name, Label: e.Label, On: on[e.Name]})
+	}
+	return out
+}
+
+// chosenEntrypoints reads the form's boxes; nil means the defaults, when there was nothing to choose.
+func (h *Handlers) chosenEntrypoints(r *http.Request) (map[string]bool, bool) {
+	if len(h.Rooms.Entrypoints.List) < 2 {
+		return nil, true
+	}
+	chosen := map[string]bool{}
+	for _, name := range r.Form["entrypoint"] {
+		chosen[name] = true
+	}
+	for _, e := range h.Rooms.Entrypoints.List {
+		if chosen[e.Name] {
+			return chosen, true
+		}
+	}
+	return nil, false
 }
 
 func (h *Handlers) createRoom(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +173,13 @@ func (h *Handlers) createRoom(w http.ResponseWriter, r *http.Request) {
 		h.refuseUpload(w, r, http.StatusBadRequest, "Give the room a name.")
 		return
 	}
-	room, err := h.Rooms.Create(r.Context(), u.ID, name, r.FormValue("password"), filepath.Ext(header.Filename), file)
+	chosen, ok := h.chosenEntrypoints(r)
+	if !ok {
+		h.refuseUpload(w, r, http.StatusBadRequest, "Pick at least one way for players to connect.")
+		return
+	}
+	room, err := h.Rooms.Create(r.Context(), u.ID, name, r.FormValue("password"), filepath.Ext(header.Filename), file,
+		chosen)
 	var tooNew *rooms.TooNewError
 	switch {
 	case errors.As(err, &tooNew):
@@ -241,8 +278,13 @@ func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
+	on, err := h.Rooms.Entrypoints.Enabled(room.ID)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
 	view := templates.ManageView{Room: room, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID),
-		Log: log, Addresses: addresses}
+		Log: log, Addresses: addresses, Entrypoints: h.entrypointChoices(on)}
 	for _, m := range h.Modules.Modules() {
 		view.Modules = append(view.Modules, templates.ModuleRow{Module: m, Enabled: slices.Contains(enabled, m)})
 	}
@@ -262,6 +304,42 @@ func (h *Handlers) toggleModule(w http.ResponseWriter, r *http.Request) {
 		err = h.Modules.Disable(room.ID, id)
 	}
 	if errors.Is(err, modules.ErrNoSuchModule) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/rooms/"+room.ID+"/manage", http.StatusSeeOther)
+}
+
+func (h *Handlers) toggleEntrypoint(w http.ResponseWriter, r *http.Request) {
+	room, _, ok := h.loadRoom(w, r)
+	if !ok {
+		return
+	}
+	name := chi.URLParam(r, "name")
+	enable := r.FormValue("enable") == "true"
+	if !enable {
+		on, err := h.Rooms.Entrypoints.Enabled(room.ID)
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		others := 0
+		for n, v := range on {
+			if v && n != name {
+				others++
+			}
+		}
+		if others == 0 {
+			http.Error(w, "A room needs at least one entry point.", http.StatusConflict)
+			return
+		}
+	}
+	err := h.Rooms.SetEntrypoint(room.ID, name, enable)
+	if errors.Is(err, entrypoints.ErrNoSuchEntrypoint) {
 		http.NotFound(w, r)
 		return
 	}

@@ -106,24 +106,30 @@ func TestEntrypoints(t *testing.T) {
 	writeConfig(t, `
 entrypoints:
   - type: domain
+    label: Some way in
     host: "{room}.ap.example.org"
     listen: 127.0.0.1:9000
     public_port: 443
     tls: true
   - type: port_pool
+    label: Some way in
     name: vps
     public_host: vps.example.org
     ports: {from: 40000, to: 40003}
     public_ports: [50000, 50001, 50002, 50003]
   - type: port_pool
+    label: Some way in
     name: spare
     public_host: vps.example.org
     ports: [41000, 41005]
     lease: permanent
+    default: false
   - type: ip_pool
+    label: Some way in
     name: v6
     ips: "2001:db8::100-2001:db8::103"
   - type: ip_pool
+    label: Some way in
     name: v4
     ips: [192.0.2.8/30, 198.51.100.1]
 `)
@@ -138,7 +144,8 @@ entrypoints:
 		p.PublicPorts[0] != 50000 || p.TLS {
 		t.Errorf("vps = %+v", p)
 	}
-	if p := eps[2]; len(p.Ports) != 2 || p.Lease != LeasePermanent {
+	if p := eps[2]; len(p.Ports) != 2 || p.Lease != LeasePermanent || p.Default || !eps[0].Default ||
+		p.Label != "Some way in" {
 		t.Errorf("spare = %+v", p)
 	}
 	if p := eps[3]; len(p.IPs) != 4 || p.Port != DefaultGamePort || p.Slots()[3] != "2001:db8::103" {
@@ -152,21 +159,24 @@ entrypoints:
 func TestDefaultEntrypoint(t *testing.T) {
 	writeConfig(t, "server:\n  addr: :8080\n")
 	eps := load(t).Entrypoints
-	if len(eps) != 1 || eps[0].Type != PortPool || eps[0].Lease != LeasePermanent || eps[0].Ports[0] != 38281 {
+	if len(eps) != 1 || eps[0].Type != PortPool || eps[0].Lease != LeasePermanent || eps[0].Ports[0] != 38281 ||
+		eps[0].Label == "" {
 		t.Errorf("default = %+v", eps)
 	}
 }
 
 func TestBadEntrypoints(t *testing.T) {
 	for name, yaml := range map[string]string{
-		"no {room}":         "- {type: domain, host: ap.example.org, listen: ':9000'}",
-		"no listen":         "- {type: domain, host: '{room}.ap.example.org'}",
-		"unknown type":      "- {type: tunnel}",
-		"duplicate name":    "- {type: ip_pool, ips: 10.0.0.1}\n  - {type: ip_pool, ips: 10.0.0.2}",
-		"public_ports":      "- {type: port_pool, public_host: x, ports: [1, 2], public_ports: [3]}",
-		"huge v6 prefix":    "- {type: ip_pool, ips: '2001:db8::/64'}",
-		"bad lease":         "- {type: ip_pool, ips: 10.0.0.1, lease: forever}",
-		"port out of range": "- {type: port_pool, public_host: x, ports: [70000]}",
+		"no {room}":         "- {label: x, type: domain, host: ap.example.org, listen: ':9000'}",
+		"no listen":         "- {label: x, type: domain, host: '{room}.ap.example.org'}",
+		"unknown type":      "- {label: x, type: tunnel}",
+		"duplicate name":    "- {label: x, type: ip_pool, ips: 10.0.0.1}\n  - {label: x, type: ip_pool, ips: 10.0.0.2}",
+		"public_ports":      "- {label: x, type: port_pool, public_host: x, ports: [1, 2], public_ports: [3]}",
+		"huge v6 prefix":    "- {label: x, type: ip_pool, ips: '2001:db8::/64'}",
+		"bad lease":         "- {label: x, type: ip_pool, ips: 10.0.0.1, lease: forever}",
+		"no label":          "- {type: ip_pool, ips: 10.0.0.1}",
+		"blank label":       "- {label: ' ', type: ip_pool, ips: 10.0.0.1}",
+		"port out of range": "- {label: x, type: port_pool, public_host: x, ports: [70000]}",
 	} {
 		writeConfig(t, "entrypoints:\n  "+yaml+"\n")
 		if _, err := Load(); err == nil {

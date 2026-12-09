@@ -30,6 +30,10 @@ const (
 type Entrypoint struct {
 	Type string
 	Name string
+	// Label is what room owners see when they pick entry points.
+	Label string
+	// Default: new rooms start with it on, and so do rooms that never chose.
+	Default bool
 	// Domain: Host holds "{room}", matched against the Host header; Listen is where traffic arrives.
 	Host       string
 	Listen     string
@@ -67,13 +71,15 @@ func defaultEntrypoints() []Entrypoint {
 	for p := DefaultGamePort; p < DefaultGamePort+100; p++ {
 		ports = append(ports, p)
 	}
-	return []Entrypoint{{Type: PortPool, Name: "default", ListenIP: "0.0.0.0", PublicHost: "localhost",
-		Ports: ports, Lease: LeasePermanent}}
+	return []Entrypoint{{Type: PortPool, Name: "default", Label: "Port pool", Default: true, ListenIP: "0.0.0.0",
+		PublicHost: "localhost", Ports: ports, Lease: LeasePermanent}}
 }
 
 type rawEntrypoint struct {
 	Type        string  `yaml:"type"`
 	Name        string  `yaml:"name"`
+	Label       string  `yaml:"label"`
+	Default     *bool   `yaml:"default"`
 	Host        string  `yaml:"host"`
 	Listen      string  `yaml:"listen"`
 	PublicPort  int     `yaml:"public_port"`
@@ -202,7 +208,8 @@ func parseEntrypoints(raws []rawEntrypoint) ([]Entrypoint, error) {
 	var out []Entrypoint
 	seen := map[string]bool{}
 	for i, r := range raws {
-		e := Entrypoint{Type: r.Type, Name: r.Name, Host: r.Host, Listen: r.Listen, PublicPort: r.PublicPort,
+		e := Entrypoint{Type: r.Type, Name: r.Name, Label: strings.TrimSpace(r.Label), Default: r.Default == nil || *r.Default,
+			Host: r.Host, Listen: r.Listen, PublicPort: r.PublicPort,
 			ListenIP: r.ListenIP, PublicHost: r.PublicHost, Ports: r.Ports, PublicPorts: r.PublicPorts,
 			IPs: r.IPs, Port: r.Port, Lease: r.Lease, TLS: r.TLS}
 		if e.Name == "" {
@@ -222,6 +229,9 @@ func parseEntrypoints(raws []rawEntrypoint) ([]Entrypoint, error) {
 }
 
 func (e *Entrypoint) validate() error {
+	if e.Label == "" {
+		return errors.New("label is required: room owners pick entry points by it")
+	}
 	if e.Pool() {
 		switch e.Lease {
 		case "":

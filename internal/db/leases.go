@@ -106,8 +106,11 @@ func (db *DB) PruneLeases(entrypoint string, slots []string) error {
 	return nil
 }
 
-// PruneEntrypoints drops leases of entry points no longer configured.
+// PruneEntrypoints drops leases and room choices of entry points no longer configured.
 func (db *DB) PruneEntrypoints(keep []string) error {
+	if err := db.pruneRoomEntrypoints(keep); err != nil {
+		return err
+	}
 	var eps []string
 	if err := db.read.Select(&eps, `SELECT DISTINCT entrypoint FROM leases`); err != nil {
 		return err

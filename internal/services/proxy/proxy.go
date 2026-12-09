@@ -86,7 +86,7 @@ func (p *Proxy) handlers(e config.Entrypoint) map[string]http.Handler {
 	case config.Domain:
 		out[e.Listen] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, ok := entrypoints.RoomForHost(e, r.Host)
-			p.serve(w, r, id, ok, nil)
+			p.serve(w, r, id, ok && p.allows(e.Name, id), nil)
 		})
 	case config.PortPool:
 		for _, port := range e.Ports {
@@ -114,8 +114,17 @@ func (p *Proxy) slotHandler(entrypoint, slot string) http.Handler {
 			again, ok, err := p.Entrypoints.RoomForSlot(entrypoint, slot)
 			return err == nil && ok && again == id
 		}
-		p.serve(w, r, id, ok, stillHeld)
+		p.serve(w, r, id, ok && p.allows(entrypoint, id), stillHeld)
 	})
+}
+
+// allows is false for a room that turned this entry point off: it isn't reachable there.
+func (p *Proxy) allows(entrypoint, roomID string) bool {
+	on, err := p.Entrypoints.Allows(entrypoint, roomID)
+	if err != nil {
+		slog.Error("room entry points", "room", roomID, "err", err)
+	}
+	return on
 }
 
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, id string, ok bool, stillHeld func() bool) {

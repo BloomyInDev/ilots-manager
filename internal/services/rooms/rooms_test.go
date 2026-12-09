@@ -37,8 +37,8 @@ func testService(t *testing.T) *Service {
 	}
 	archipelago := "../../../third_party/archipelago"
 	eps := &entrypoints.Service{DB: database, List: []config.Entrypoint{
-		{Type: config.Domain, Name: "domain", Host: "{room}.ap.test", PublicPort: 38281, TLS: true},
-		{Type: config.PortPool, Name: "vps", PublicHost: "vps.test", Ports: []int{41000}, Lease: config.LeaseWake},
+		{Type: config.Domain, Name: "domain", Label: "Domain", Default: true, Host: "{room}.ap.test", PublicPort: 38281, TLS: true},
+		{Type: config.PortPool, Name: "vps", Label: "VPS", Default: true, PublicHost: "vps.test", Ports: []int{41000}, Lease: config.LeaseWake},
 	}}
 	run := &runner.Runner{Python: python, Archipelago: archipelago, IdleShutdown: time.Hour,
 		ReadyTimeout: 30 * time.Second, OnExit: func(id string, _ bool) { _ = eps.Release(id) }}
@@ -69,7 +69,7 @@ func seed(t *testing.T) io.Reader {
 
 func TestCreateFilesAndDelete(t *testing.T) {
 	s := testService(t)
-	room, err := s.Create(context.Background(), ownerID, "Friday run", "pw", ".zip", seed(t))
+	room, err := s.Create(context.Background(), ownerID, "Friday run", "pw", ".zip", seed(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,11 +108,11 @@ func TestCreateFilesAndDelete(t *testing.T) {
 func TestWakeLeasesAnAddress(t *testing.T) {
 	s := testService(t)
 	ctx := context.Background()
-	first, err := s.Create(ctx, ownerID, "First", "pw", ".zip", seed(t))
+	first, err := s.Create(ctx, ownerID, "First", "pw", ".zip", seed(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.Create(ctx, ownerID, "Second", "pw", ".zip", seed(t))
+	second, err := s.Create(ctx, ownerID, "Second", "pw", ".zip", seed(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestWakeLeasesAnAddress(t *testing.T) {
 
 func TestCreateRejectsGarbage(t *testing.T) {
 	s := testService(t)
-	_, err := s.Create(context.Background(), ownerID, "Bad", "", ".zip", bytes.NewReader([]byte("not a zip")))
+	_, err := s.Create(context.Background(), ownerID, "Bad", "", ".zip", bytes.NewReader([]byte("not a zip")), nil)
 	if !errors.Is(err, ErrNotAMultiworld) {
 		t.Fatalf("err = %v, want ErrNotAMultiworld", err)
 	}

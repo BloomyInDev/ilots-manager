@@ -54,7 +54,9 @@ type File struct {
 }
 
 // Create takes ext from the uploaded name: MultiServer picks its reader from the extension.
-func (s *Service) Create(ctx context.Context, ownerID int64, name, password, ext string, upload io.Reader) (models.Room, error) {
+// entrypoints maps entry point names to on or off; nil means the defaults.
+func (s *Service) Create(ctx context.Context, ownerID int64, name, password, ext string, upload io.Reader,
+	entrypoints map[string]bool) (models.Room, error) {
 	ext = strings.ToLower(ext)
 	if ext != ".zip" && ext != ".archipelago" {
 		return models.Room{}, ErrNotAMultiworld
@@ -68,14 +70,18 @@ func (s *Service) Create(ctx context.Context, ownerID int64, name, password, ext
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return models.Room{}, err
 	}
-	room, err := s.create(ctx, id, ownerID, name, password, filepath.Join(dir, "seed"+ext), upload)
+	if entrypoints == nil {
+		entrypoints = s.Entrypoints.Defaults()
+	}
+	room, err := s.create(ctx, id, ownerID, name, password, filepath.Join(dir, "seed"+ext), upload, entrypoints)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 	}
 	return room, err
 }
 
-func (s *Service) create(ctx context.Context, id string, ownerID int64, name, password, seed string, upload io.Reader) (models.Room, error) {
+func (s *Service) create(ctx context.Context, id string, ownerID int64, name, password, seed string, upload io.Reader,
+	entrypoints map[string]bool) (models.Room, error) {
 	if err := writeFile(seed, upload); err != nil {
 		return models.Room{}, err
 	}
@@ -104,6 +110,10 @@ func (s *Service) create(ctx context.Context, id string, ownerID int64, name, pa
 	room := models.Room{ID: id, Name: name, Password: password, ServerPassword: serverPassword,
 		SeedName: md.SeedName, APVersion: md.VersionString(), OwnerID: &ownerID, CreatedAt: time.Now()}
 	if err := s.DB.CreateRoom(room, slots); err != nil {
+		return models.Room{}, err
+	}
+	if err := s.Entrypoints.Choose(id, entrypoints); err != nil {
+		_ = s.DB.DeleteRoom(id)
 		return models.Room{}, err
 	}
 	return room, nil
@@ -144,6 +154,11 @@ func (s *Service) Wake(ctx context.Context, room models.Room) (int, error) {
 	}
 	s.Observer.Watch(observer.Room{ID: room.ID, Port: port, Password: room.Password, SlotName: slots[0].Name})
 	return port, nil
+}
+
+// SetEntrypoint turns an entry point on or off for the room, leasing or dropping its address now.
+func (s *Service) SetEntrypoint(id, name string, enabled bool) error {
+	return s.Entrypoints.Set(id, name, enabled, s.Running(id))
 }
 
 // Addresses are where players connect; a wake pool only has one for a running room.
