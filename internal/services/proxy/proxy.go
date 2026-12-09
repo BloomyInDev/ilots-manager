@@ -36,6 +36,8 @@ type Proxy struct {
 	WakeTimeout time.Duration
 	// Bounces, when set, reshapes the players' Bounce packets.
 	Bounces Bounces
+	// Commands, when set, answers the chat commands of the room's modules instead of MultiServer.
+	Commands Commands
 	// Record gets each DeathLink a player sends, before any reshaping, as the event log's "DeathLink".
 	Record func(roomID, typ string, payload []byte)
 

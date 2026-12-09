@@ -20,6 +20,12 @@ type Bounces interface {
 	TransformBounce(ctx context.Context, roomID string, slot int, packet json.RawMessage) (json.RawMessage, bool)
 }
 
+// Commands answers the chat commands the room's modules declare, and !help.
+type Commands interface {
+	// Command returns nil when text, said by the player in slot, is no command of the room.
+	Command(roomID string, slot int, text string) func(context.Context) []string
+}
+
 // readLimit fits the server's Connected and DataPackage, which grow with the room.
 const readLimit = 64 << 20
 
@@ -47,7 +53,7 @@ func (p *Proxy) relay(w http.ResponseWriter, r *http.Request, roomID string, por
 	up.SetReadLimit(readLimit)
 	client.SetReadLimit(readLimit)
 
-	c := &conn{p: p, room: roomID}
+	c := &conn{p: p, room: roomID, client: client}
 	type ended struct {
 		err  error
 		peer *websocket.Conn
@@ -68,8 +74,9 @@ func (p *Proxy) relay(w http.ResponseWriter, r *http.Request, roomID string, por
 
 // conn is one relayed connection.
 type conn struct {
-	p    *Proxy
-	room string
+	p      *Proxy
+	room   string
+	client *websocket.Conn
 	// slot is the player's once the server said Connected, 0 before.
 	slot atomic.Int64
 }
@@ -112,6 +119,11 @@ func (c *conn) up(ctx context.Context, from, to *websocket.Conn) error {
 		}
 		if typ == websocket.MessageText && bytes.Contains(msg, []byte(`"Bounce"`)) {
 			if msg = c.bounces(ctx, msg); msg == nil {
+				continue
+			}
+		}
+		if typ == websocket.MessageText && bytes.Contains(msg, []byte(`"Say"`)) {
+			if msg = c.commands(ctx, msg); msg == nil {
 				continue
 			}
 		}
@@ -186,4 +198,69 @@ func asBounced(cmd json.RawMessage) ([]byte, error) {
 	}
 	fields["cmd"] = json.RawMessage(`"Bounced"`)
 	return json.Marshal(fields)
+}
+
+// commands takes out each Say that is a chat command of the room, so MultiServer never sees it,
+// and answers it to this client alone. It returns the message to forward, nil when nothing is left.
+func (c *conn) commands(ctx context.Context, msg []byte) []byte {
+	slot := int(c.slot.Load())
+	if c.p.Commands == nil || slot == 0 {
+		return msg
+	}
+	var cmds []json.RawMessage
+	if json.Unmarshal(msg, &cmds) != nil {
+		return msg
+	}
+	kept := cmds[:0]
+	for _, cmd := range cmds {
+		var say struct {
+			Cmd  string `json:"cmd"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(cmd, &say) != nil || say.Cmd != "Say" {
+			kept = append(kept, cmd)
+			continue
+		}
+		answer := c.p.Commands.Command(c.room, slot, say.Text)
+		if answer == nil {
+			kept = append(kept, cmd)
+			continue
+		}
+		// Off the read loop: the player's other packets don't wait for a module.
+		go func() { c.reply(ctx, answer(ctx)) }()
+	}
+	if len(kept) == len(cmds) {
+		return msg
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return msg
+	}
+	return out
+}
+
+func (c *conn) reply(ctx context.Context, lines []string) {
+	if len(lines) == 0 {
+		return
+	}
+	type part struct {
+		Text string `json:"text"`
+	}
+	type printJSON struct {
+		Cmd  string `json:"cmd"`
+		Type string `json:"type"`
+		Data []part `json:"data"`
+	}
+	packets := make([]printJSON, len(lines))
+	for i, l := range lines {
+		packets[i] = printJSON{Cmd: "PrintJSON", Type: "CommandResult", Data: []part{{Text: l}}}
+	}
+	data, err := json.Marshal(packets)
+	if err != nil {
+		return
+	}
+	_ = c.client.Write(ctx, websocket.MessageText, data)
 }

@@ -241,7 +241,11 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
   `Connected` is dropped. After it, a `Bounce` tagged `DeathLink` is logged as `DeathLink`, the
   packet as MultiServer will deliver it (`cmd` `Bounced`) and before any module reshapes it; then
   every bounce goes through `transform_bounce` (Modules). Deaths sent while the observer is
-  down are therefore not lost.
+  down are therefore not lost. A `Say` after `Connected` that is a chat command of the room's
+  modules, or `!help`, is answered by the proxy and never forwarded (Modules); the module's answer
+  runs off the read loop, so the player's other packets don't wait for it.
+- Interception only holds because MultiServer listens on `127.0.0.1` on a new port per start: only
+  processes on the same host (the container, under Docker) can reach it without the proxy.
 
 - Sessions are random tokens in a cookie; the DB keeps only their SHA-256, for `auth.session_ttl`
   (30 days by default).
