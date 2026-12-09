@@ -11,7 +11,8 @@ docker build -t ilots-manager .
 
 CI (`.github/workflows/image.yml`) builds it on every pull request and pushes
 `ghcr.io/bloomyindev/ilots-manager` from master (`edge`, `sha-<short>`) and from `v*` tags
-(`1.2.3`, `1.2`). amd64 only: kivy builds from source, far too slow under QEMU for arm64.
+(`1.2.3`, `1.2`), for amd64 and arm64. Each builds on a native runner, since kivy compiles from
+source and QEMU would take hours; a last job tags both digests as one multi-platform image.
 
 ## Image
 
