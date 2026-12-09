@@ -149,6 +149,24 @@ type Address struct {
 
 // Addresses are what players type in their client, in configuration order.
 func (s *Service) Addresses(roomID string) ([]Address, error) {
+	reach, err := s.Reach(roomID)
+	var out []Address
+	for _, r := range reach {
+		if r.Address.Value != "" {
+			out = append(out, r.Address)
+		}
+	}
+	return out, err
+}
+
+// Reach is one entry point the room takes players from; Address is zero when a pool gave it none.
+type Reach struct {
+	Entrypoint config.Entrypoint
+	Address    Address
+}
+
+// Reach lists the room's entry points in configuration order.
+func (s *Service) Reach(roomID string) ([]Reach, error) {
 	leases, err := s.DB.ActiveLeases(roomID)
 	if err != nil {
 		return nil, err
@@ -161,21 +179,21 @@ func (s *Service) Addresses(roomID string) ([]Address, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []Address
+	var out []Reach
 	for _, e := range s.List {
 		if !on[e.Name] {
 			continue
 		}
+		r := Reach{Entrypoint: e}
 		if !e.Pool() {
 			host := strings.Replace(e.Host, roomPlaceholder, roomID, 1)
-			out = append(out, shown(e, net.JoinHostPort(host, strconv.Itoa(e.PublicPort))))
-			continue
-		}
-		if slot, ok := held[e.Name]; ok {
+			r.Address = shown(e, net.JoinHostPort(host, strconv.Itoa(e.PublicPort)))
+		} else if slot, ok := held[e.Name]; ok {
 			if addr, ok := address(e, slot); ok {
-				out = append(out, shown(e, addr))
+				r.Address = shown(e, addr)
 			}
 		}
+		out = append(out, r)
 	}
 	return out, nil
 }
