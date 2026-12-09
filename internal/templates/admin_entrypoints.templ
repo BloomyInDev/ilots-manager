@@ -1,0 +1,83 @@
+package templates
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/config"
+	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
+)
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+templ AdminEntrypoints(usage []entrypoints.Usage, roomNames map[string]string) {
+	@adminLayout("Entry points", "/admin/entrypoints") {
+		<p class="muted">The ways players reach rooms, from <code>entrypoints:</code> in <code>ilots.yaml</code>.</p>
+		for _, u := range usage {
+			<section class="panel">
+				<h2>{ u.Entrypoint.Label } <span class="muted">{ u.Entrypoint.Name }</span></h2>
+				<dl class="facts">
+					<dt>Type</dt>
+					<dd><code>{ u.Entrypoint.Type }</code></dd>
+					<dt>Configuration</dt>
+					<dd><code>{ u.Entrypoint.Summary() }</code></dd>
+					<dt>On in new rooms</dt>
+					<dd>{ yesNo(u.Entrypoint.Default) }</dd>
+					<dt>Rooms using it</dt>
+					<dd>{ strconv.Itoa(u.Rooms) }</dd>
+					if u.Entrypoint.Pool() {
+						<dt>Free addresses</dt>
+						<dd>{ strconv.Itoa(u.Free) } of { strconv.Itoa(len(u.Entrypoint.Slots())) }</dd>
+						<dt>Lease</dt>
+						<dd>
+							if u.Entrypoint.Lease == config.LeasePermanent {
+								permanent: a room keeps its address while asleep
+							} else {
+								wake: a room hands its address back when it sleeps
+							}
+						</dd>
+					}
+				</dl>
+				if len(u.Held) > 0 {
+					<div class="table-wrap">
+						<table>
+							<thead>
+								<tr><th>Slot</th><th>Address</th><th>Room</th><th>State</th><th>Last used</th></tr>
+							</thead>
+							<tbody>
+								for _, h := range u.Held {
+									<tr>
+										<td><code>{ h.Slot }</code></td>
+										<td><code>{ h.Address }</code></td>
+										<td>
+											<a href={ templ.SafeURL("/rooms/" + h.RoomID) }>
+												if name, ok := roomNames[h.RoomID]; ok {
+													{ name }
+												} else {
+													{ h.RoomID }
+												}
+											</a>
+										</td>
+										<td>
+											if h.Active {
+												<span class="status running">held</span>
+											} else {
+												<span class="status">free, kept for it first</span>
+											}
+										</td>
+										<td><time datetime={ h.LastUsed.Format(time.RFC3339) }>{ h.LastUsed.Format("2006-01-02 15:04") }</time></td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</section>
+		}
+	}
+}

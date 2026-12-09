@@ -23,7 +23,7 @@ templ Layout(title string) {
 						</button>
 						if u, ok := auth.UserFrom(ctx); ok {
 							if u.Admin {
-								<a class="btn btn-quiet" href="/admin/modules">Modules</a>
+								<a class="btn btn-quiet" href="/admin">Admin</a>
 							}
 							<span class="whoami">{ u.Username }</span>
 							<form method="post" action="/logout">

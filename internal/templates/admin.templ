@@ -5,8 +5,95 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bloomyindev/ilots-manager/internal/config"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 )
+
+var adminPages = []struct{ Path, Title string }{
+	{"/admin", "Settings"},
+	{"/admin/entrypoints", "Entry points"},
+	{"/admin/users", "Users"},
+	{"/admin/modules", "Modules"},
+}
+
+func current(on bool) templ.Attributes {
+	if on {
+		return templ.Attributes{"aria-current": "page"}
+	}
+	return nil
+}
+
+templ adminLayout(title, path string) {
+	@Layout(title) {
+		<div class="page-head">
+			<h1>{ title }</h1>
+		</div>
+		<nav class="subnav" aria-label="Admin">
+			for _, p := range adminPages {
+				<a href={ templ.SafeURL(p.Path) } { current(p.Path == path)... }>{ p.Title }</a>
+			}
+		</nav>
+		{ children... }
+	}
+}
+
+// SettingsSection groups settings by their top-level YAML key.
+type SettingsSection struct {
+	Name     string
+	Settings []config.Setting
+}
+
+func SettingsSections(settings []config.Setting) []SettingsSection {
+	var out []SettingsSection
+	index := map[string]int{}
+	for _, s := range settings {
+		name, _, _ := strings.Cut(s.Key, ".")
+		name, _, _ = strings.Cut(name, "[")
+		i, ok := index[name]
+		if !ok {
+			i, index[name] = len(out), len(out)
+			out = append(out, SettingsSection{Name: name})
+		}
+		out[i].Settings = append(out[i].Settings, s)
+	}
+	return out
+}
+
+templ AdminSettings(sections []SettingsSection) {
+	@adminLayout("Settings", "/admin") {
+		<p class="muted">As loaded at startup: the environment wins over <code>ilots.yaml</code>, which wins over the default. Changes take a restart.</p>
+		for _, sec := range sections {
+			<section class="panel">
+				<h2>{ sec.Name }</h2>
+				<div class="table-wrap">
+					<table class="settings">
+						<thead>
+							<tr><th>Setting</th><th>Value</th><th>From</th></tr>
+						</thead>
+						<tbody>
+							for _, s := range sec.Settings {
+								<tr>
+									<td>
+										<code>{ s.Key }</code>
+										<small class="env">
+											if s.Env != "" {
+												{ s.Env }
+											} else {
+												YAML only
+											}
+										</small>
+									</td>
+									<td class="value">{ s.Value }</td>
+									<td class={ templ.KV("muted", s.Source == "default") }>{ s.Source }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		}
+	}
+}
 
 type ModuleStats struct {
 	Module *modules.Module
@@ -36,10 +123,7 @@ func moduleExports(m *modules.Module) string {
 }
 
 templ AdminModules(rows []ModuleStats, dir string) {
-	@Layout("Modules") {
-		<div class="page-head">
-			<h1>Modules</h1>
-		</div>
+	@adminLayout("Modules", "/admin/modules") {
 		if len(rows) == 0 {
 			<section class="panel empty">
 				<p>No module loaded: put <code>.wasm</code> files in <code>{ dir }</code> and restart.</p>

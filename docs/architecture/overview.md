@@ -173,6 +173,10 @@ ABI v1, JSON in, JSON out:
 - Admin under `oidc`: with `auth.oidc.admin_group` set, membership of that group decides at
   every login, and `user admin` refuses OIDC accounts. Leaving the group drops admin at the next
   login; a session already open keeps it until it ends. Unset, `user admin <name>` decides.
+- `/admin`, for admins only, is read-only and answers what the CLI does without a shell: every
+  setting as loaded at startup (`config print`), each entry point with its rooms and pool leases,
+  and the accounts (`user list`). Changes still go through `ilots.yaml`, the environment and the CLI.
+
 ### Entry points
 
 `entrypoints:` in `ilots.yaml` lists the ways players reach rooms; several of any type mix freely.

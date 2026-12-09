@@ -37,6 +37,12 @@ func (h *Handlers) Router(static fs.FS) http.Handler {
 		r.Use(h.Auth.RequireUser)
 		r.Get("/", h.home)
 	})
-	r.With(h.Auth.RequireAdmin).Get("/admin/modules", h.adminModules)
+	r.Route("/admin", func(r chi.Router) {
+		r.Use(h.Auth.RequireAdmin)
+		r.Get("/", h.adminSettings)
+		r.Get("/entrypoints", h.adminEntrypoints)
+		r.Get("/users", h.adminUsers)
+		r.Get("/modules", h.adminModules)
+	})
 	return r
 }

@@ -1,0 +1,51 @@
+package templates
+
+import (
+	"strconv"
+
+	"github.com/bloomyindev/ilots-manager/internal/models"
+)
+
+type UserRow struct {
+	User  models.User
+	Rooms int
+}
+
+templ AdminUsers(rows []UserRow, adminGroup string) {
+	@adminLayout("Users", "/admin/users") {
+		<p class="muted">
+			Accounts are managed with <code>ilots-manager user</code> on the host.
+			if adminGroup != "" {
+				Admin rights of OIDC accounts follow the <code>{ adminGroup }</code> group at each login.
+			}
+		</p>
+		<div class="table-wrap">
+			<table>
+				<thead>
+					<tr><th>Username</th><th>Login</th><th>Role</th><th class="center">Rooms</th><th>Created</th></tr>
+				</thead>
+				<tbody>
+					for _, row := range rows {
+						<tr>
+							<td><strong>{ row.User.Username }</strong></td>
+							<td>
+								if row.User.OIDCSub != "" {
+									OIDC
+								} else {
+									local
+								}
+							</td>
+							<td>
+								if row.User.Admin {
+									admin
+								}
+							</td>
+							<td class="center">{ strconv.Itoa(row.Rooms) }</td>
+							<td>{ row.User.CreatedAt.Format("2006-01-02 15:04") }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	}
+}
