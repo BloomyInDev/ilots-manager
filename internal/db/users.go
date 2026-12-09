@@ -166,6 +166,12 @@ func (db *DB) SessionUser(tokenHash string) (models.User, error) {
 	return row.model(), err
 }
 
+// DeleteOtherSessions ends every session of the user but the one with this hash.
+func (db *DB) DeleteOtherSessions(userID int64, keepHash string) error {
+	_, err := db.write.Exec(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`, userID, keepHash)
+	return err
+}
+
 func (db *DB) DeleteSession(tokenHash string) error {
 	_, err := db.write.Exec(`DELETE FROM sessions WHERE token_hash = ? OR expires_at <= ?`, tokenHash, time.Now().Unix())
 	return err

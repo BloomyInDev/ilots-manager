@@ -65,6 +65,15 @@ func (s *Service) StartSession(w http.ResponseWriter, user models.User) error {
 	return nil
 }
 
+// EndOtherSessions ends the user's sessions except the one this request came with.
+func (s *Service) EndOtherSessions(r *http.Request, userID int64) error {
+	var keep string
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		keep = hashToken(c.Value)
+	}
+	return s.DB.DeleteOtherSessions(userID, keep)
+}
+
 func (s *Service) Logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		if err := s.DB.DeleteSession(hashToken(c.Value)); err != nil {

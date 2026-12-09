@@ -91,3 +91,26 @@ func TestLastLoginAndActiveSessions(t *testing.T) {
 		t.Errorf("sessions = %v, %v", n, err)
 	}
 }
+
+func TestDeleteOtherSessions(t *testing.T) {
+	database := openTest(t)
+	alice, _ := database.CreateUser(models.User{Username: "alice", CreatedAt: time.Now()})
+	bob, _ := database.CreateUser(models.User{Username: "bob", CreatedAt: time.Now()})
+	expires := time.Now().Add(time.Hour)
+	for _, s := range []struct {
+		hash string
+		user int64
+	}{{"a1", alice.ID}, {"a2", alice.ID}, {"b1", bob.ID}} {
+		if err := database.CreateSession(s.hash, s.user, expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.DeleteOtherSessions(alice.ID, "a1"); err != nil {
+		t.Fatal(err)
+	}
+	for hash, want := range map[string]bool{"a1": true, "a2": false, "b1": true} {
+		if _, err := database.SessionUser(hash); (err == nil) != want {
+			t.Errorf("session %s alive = %v, want %v", hash, err == nil, want)
+		}
+	}
+}
