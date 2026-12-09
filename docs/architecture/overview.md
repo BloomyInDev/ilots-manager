@@ -113,12 +113,13 @@ ABI v1, JSON in, JSON out:
 
 | Export | Input | Output |
 |---|---|---|
-| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure}` |
+| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}]}` |
 | `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
 | `transform_bounce` | `{room, slot, bounce}` | `{bounce}` or `{drop: true}` |
+| `on_command` | `{room, slot, command, args}` | `[actions]` |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
@@ -138,7 +139,9 @@ ABI v1, JSON in, JSON out:
   online, goal}]}`, the room as it is now, even while a replay feeds old events. Logging is
   Extism's own `log`.
 - Actions v1: `{"type": "say", "text": ...}`, a `[Server]:` chat line in the room. A leading `/`
-  is stripped, so a module can never run a console command. Webhooks come when a module needs them.
+  is stripped, so a module can never run a console command. `{"type": "reply", "text": ...}`, from
+  `on_command` only, is a `PrintJSON` (`CommandResult`) to the connection that typed the command.
+  Webhooks come when a module needs them.
 - `on_tick` runs every `tick` seconds (5 at least) in each awake room that enabled the module, never
   in a sleeping one. `now` is Unix milliseconds. Modules have no wall clock (`time.Now()` is not
   the real time): event `ts` and tick `now` are the only times they get.
@@ -162,6 +165,18 @@ ABI v1, JSON in, JSON out:
   SVG, with the busiest hour below. Its x axis only spans what was recorded: `RoomWake`,
   `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and no line crosses a break.
   A release or collect sends every remaining location at once, so it shows as a jump.
+- Chat commands: a player types `!name args`. A module declares each command it answers in its
+  manifest (`args` is the hint `!help` shows); `on_command` gets the name lowercase and without the
+  `!`, `args` the rest of the line trimmed, and `slot` the sender. The proxy takes such a `Say` out of
+  what MultiServer receives, so nobody sees it in chat and MultiServer never answers "command not
+  found"; every other `Say` passes untouched. Names match without regard to case.
+- A module may not declare one of MultiServer's own `!` commands (`ClientMessageProcessor` in the
+  pinned `MultiServer.py`: `upstreamCommands` in `internal/services/modules/commands.go`, checked by a
+  test against the submodule): it fails to load. Enabling a module whose command another enabled
+  module of the room declares is refused (409); among `enabled_by_default`, the later one stays off.
+- `!help` is the host's, never MultiServer's: it answers privately with the commands of the room's
+  modules, then MultiServer's own from that same list. Forwarding it would have meant parsing
+  MultiServer's reply to splice ours in, and its `!help` is broadcast to the room as chat.
 - `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
   their calls, failures and average call time since startup, and each one's last 20 failures.
 - Turning a module on clears its kv for the room and replays the room's whole event log to it

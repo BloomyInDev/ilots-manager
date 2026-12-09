@@ -46,6 +46,13 @@ func manifest() int32 {
 	if policy, ok := pdk.GetConfig("bounce_failure"); ok {
 		m["bounce_failure"] = policy
 	}
+	if cmds, ok := pdk.GetConfig("commands"); ok {
+		var list []map[string]string
+		for name := range strings.SplitSeq(cmds, ",") {
+			list = append(list, map[string]string{"name": name, "args": "[text]", "help": "Answers " + name})
+		}
+		m["commands"] = list
+	}
 	_ = pdk.OutputJSON(m)
 	return 0
 }
@@ -101,6 +108,21 @@ func onEvent() int32 {
 		return 0
 	}
 	pdk.OutputString("[]")
+	return 0
+}
+
+// on_command replies "pong" and its arguments, and says them to the room.
+//
+//go:wasmexport on_command
+func onCommand() int32 {
+	in := pdk.Input()
+	set("command", in)
+	var req struct {
+		Args string `json:"args"`
+	}
+	_ = json.Unmarshal(in, &req)
+	_ = pdk.OutputJSON([]map[string]string{{"type": "reply", "text": "pong " + req.Args},
+		{"type": "say", "text": "someone said " + req.Args}})
 	return 0
 }
 

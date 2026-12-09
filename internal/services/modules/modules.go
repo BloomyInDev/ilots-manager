@@ -43,6 +43,8 @@ type Manifest struct {
 	BounceTags []string `json:"bounce_tags"`
 	// BounceFailure is the module's own default policy; modules.bounce_failure overrides it.
 	BounceFailure Policy `json:"bounce_failure"`
+	// Commands are the chat commands on_command answers.
+	Commands []Command `json:"commands"`
 }
 
 // minTick keeps a module from calling itself in a loop in every room.
@@ -248,6 +250,13 @@ func (h *Host) Load(ctx context.Context, dir string) error {
 			policy, from := h.policy(m)
 			slog.Info("module transforms bounces", "module", m.ID, "tags", m.BounceTags, "on_failure", policy, "from", from)
 		}
+		for _, other := range h.modules {
+			for _, c := range m.Commands {
+				if other.ID > m.ID && declares(other, c.Name) {
+					slog.Warn("two modules declare a chat command; a room can enable only one", "command", c.Name, "modules", []string{m.ID, other.ID})
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -276,6 +285,10 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
 	m.Name = cmp.Or(m.Name, m.ID)
+	if err := checkCommands(m.Commands); err != nil {
+		_ = compiled.Close(ctx)
+		return nil, err
+	}
 	if m.BounceFailure != "" && m.BounceFailure != FailOpen && m.BounceFailure != FailClosed {
 		slog.Warn("module declares an unknown bounce_failure; using open", "module", m.ID, "policy", m.BounceFailure)
 		m.BounceFailure = ""
@@ -521,6 +534,8 @@ func (h *Host) tick(ctx context.Context, m *Module, roomID string, now time.Time
 
 func (h *Host) do(m *Module, room models.Room, a action) {
 	switch a.Type {
+	case "reply":
+		slog.Warn("module replied outside a chat command", "module", m.ID, "room", room.ID)
 	case "say":
 		// MultiServer's console runs a line starting with "/" as a command: never let a module do that.
 		text := strings.TrimLeft(strings.Join(strings.Fields(a.Text), " "), "/")
@@ -554,6 +569,9 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	if err != nil {
 		return err
 	}
+	if err := h.commandClash(m, room.ID); err != nil {
+		return err
+	}
 	if err := h.DB.KVClear(m.ID, room.ID); err != nil {
 		return err
 	}
@@ -582,7 +600,12 @@ func (h *Host) EnableDefaults(ctx context.Context, room models.Room) error {
 		if _, err := h.module(id); err != nil {
 			continue
 		}
-		if err := h.Enable(ctx, room, id); err != nil {
+		err := h.Enable(ctx, room, id)
+		if errors.Is(err, ErrCommandTaken) {
+			slog.Warn("module enabled by default left off", "module", id, "room", room.ID, "err", err)
+			continue
+		}
+		if err != nil {
 			return fmt.Errorf("module %s: %w", id, err)
 		}
 	}

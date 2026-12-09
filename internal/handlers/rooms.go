@@ -332,6 +332,10 @@ func (h *Handlers) toggleModule(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if errors.Is(err, modules.ErrCommandTaken) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if err != nil {
 		fail(w, r, err)
 		return

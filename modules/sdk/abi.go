@@ -16,6 +16,18 @@ type Manifest struct {
 	BounceTags []string `json:"bounce_tags,omitempty"`
 	// BounceFailure is FailOpen or FailClosed; the server's modules.bounce_failure overrides it.
 	BounceFailure string `json:"bounce_failure,omitempty"`
+	// Commands are the chat commands on_command answers.
+	Commands []Command `json:"commands,omitempty"`
+}
+
+// Command is typed !name in the game chat. The host refuses MultiServer's own names, and a name
+// another module of the room already declares.
+type Command struct {
+	// Name is matched without regard to case.
+	Name string `json:"name"`
+	// Args is a hint !help shows, such as "[player]".
+	Args string `json:"args,omitempty"`
+	Help string `json:"help"`
 }
 
 const (
@@ -78,6 +90,16 @@ type TickInput struct {
 	Now int64 `json:"now"`
 }
 
+// CommandInput is a chat command a player typed; MultiServer never sees it.
+type CommandInput struct {
+	Room Room `json:"room"`
+	// Slot is the sender's, as the server authenticated it.
+	Slot int `json:"slot"`
+	// Command is the name, lowercase and without the "!".
+	Command string `json:"command"`
+	Args    string `json:"args"`
+}
+
 type PanelInput struct {
 	Room   Room   `json:"room"`
 	Viewer Viewer `json:"viewer"`
@@ -120,6 +142,9 @@ type Action struct {
 
 // Say is a [Server]: chat line in the room; a leading "/" is stripped by the host.
 func Say(text string) Action { return Action{Type: "say", Text: text} }
+
+// Reply is a line for the sender of the command alone; only on_command may return it.
+func Reply(text string) Action { return Action{Type: "reply", Text: text} }
 
 type RoomState struct {
 	Running bool     `json:"running"`
