@@ -64,3 +64,30 @@ func TestSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLastLoginAndActiveSessions(t *testing.T) {
+	database := openTest(t)
+	u, err := database.CreateUser(models.User{Username: "alice", CreatedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !u.LastLogin.IsZero() {
+		t.Errorf("new user has a last login: %v", u.LastLogin)
+	}
+	at := time.Unix(1_700_000_900, 0)
+	if err := database.SetLastLogin(u.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := database.UserByID(u.ID); !got.LastLogin.Equal(at) {
+		t.Errorf("last login = %v, want %v", got.LastLogin, at)
+	}
+	if err := database.CreateSession("live", u.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.CreateSession("gone", u.ID, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := database.ActiveSessions(); err != nil || n[u.ID] != 1 {
+		t.Errorf("sessions = %v, %v", n, err)
+	}
+}

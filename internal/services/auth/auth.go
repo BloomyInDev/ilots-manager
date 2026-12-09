@@ -58,6 +58,9 @@ func (s *Service) StartSession(w http.ResponseWriter, user models.User) error {
 	if err := s.DB.CreateSession(hashToken(token), user.ID, time.Now().Add(s.SessionTTL)); err != nil {
 		return err
 	}
+	if err := s.DB.SetLastLogin(user.ID, time.Now()); err != nil {
+		return err
+	}
 	s.setCookie(w, sessionCookie, token, "/", s.SessionTTL)
 	return nil
 }

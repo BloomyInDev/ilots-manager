@@ -38,4 +38,6 @@ type User struct {
 	PasswordHash string    `db:"password_hash"`
 	Admin        bool      `db:"admin"`
 	CreatedAt    time.Time `db:"-"`
+	// LastLogin is zero for an account that has not logged in since it was recorded.
+	LastLogin time.Time `db:"-"`
 }

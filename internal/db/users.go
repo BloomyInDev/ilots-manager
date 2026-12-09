@@ -21,11 +21,16 @@ type userRow struct {
 	PasswordHash  string         `db:"password_hash"`
 	Admin         bool           `db:"admin"`
 	CreatedAtUnix int64          `db:"created_at"`
+	LastLoginUnix sql.NullInt64  `db:"last_login"`
 }
 
 func (r userRow) model() models.User {
-	return models.User{ID: r.ID, Username: r.Username, OIDCSub: r.OIDCSub.String, PasswordHash: r.PasswordHash,
+	u := models.User{ID: r.ID, Username: r.Username, OIDCSub: r.OIDCSub.String, PasswordHash: r.PasswordHash,
 		Admin: r.Admin, CreatedAt: time.Unix(r.CreatedAtUnix, 0)}
+	if r.LastLoginUnix.Valid {
+		u.LastLogin = time.Unix(r.LastLoginUnix.Int64, 0)
+	}
+	return u
 }
 
 // CreateUser hands the rooms made before accounts existed to the first account created.
@@ -126,6 +131,28 @@ func (db *DB) CreateSession(tokenHash string, userID int64, expires time.Time) e
 	_, err := db.write.Exec(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`,
 		tokenHash, userID, expires.Unix())
 	return err
+}
+
+func (db *DB) SetLastLogin(userID int64, at time.Time) error {
+	_, err := db.write.Exec(`UPDATE users SET last_login = ? WHERE id = ?`, at.Unix(), userID)
+	return err
+}
+
+// ActiveSessions counts each user's unexpired sessions.
+func (db *DB) ActiveSessions() (map[int64]int, error) {
+	var rows []struct {
+		UserID int64 `db:"user_id"`
+		N      int   `db:"n"`
+	}
+	if err := db.read.Select(&rows, `SELECT user_id, COUNT(*) AS n FROM sessions WHERE expires_at > ? GROUP BY user_id`,
+		time.Now().Unix()); err != nil {
+		return nil, err
+	}
+	out := make(map[int64]int, len(rows))
+	for _, r := range rows {
+		out[r.UserID] = r.N
+	}
+	return out, nil
 }
 
 // SessionUser returns ErrNotFound for an unknown or expired session.
