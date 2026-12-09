@@ -27,14 +27,10 @@ func writeConfig(t *testing.T, content string) {
 	t.Setenv("ILOTS_CONFIG", path)
 }
 
-func TestDescribeHidesSecrets(t *testing.T) {
+func TestSettingsHideSecrets(t *testing.T) {
 	writeConfig(t, "auth:\n  oidc:\n    client_secret: from-file\n")
 	t.Setenv("ILOTS_AUTH_OIDC_CLIENT_SECRET", "hunter2")
-	settings, err := Describe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range settings {
+	for _, s := range load(t).Settings {
 		if s.Value == "hunter2" || s.Value == "from-file" {
 			t.Fatalf("%s printed in clear", s.Key)
 		}
@@ -75,12 +71,8 @@ rooms:
 		t.Errorf("cfg = %+v", cfg)
 	}
 
-	settings, err := Describe()
-	if err != nil {
-		t.Fatal(err)
-	}
 	sources, envs := map[string]string{}, map[string]string{}
-	for _, s := range settings {
+	for _, s := range cfg.Settings {
 		sources[s.Key], envs[s.Key] = s.Source, s.Env
 	}
 	if sources["server.addr"] != "file" || sources["paths.data"] != "env" || sources["paths.python"] != "default" {
@@ -187,7 +179,7 @@ func TestBadEntrypoints(t *testing.T) {
 
 func TestExampleFileKeys(t *testing.T) {
 	t.Setenv("ILOTS_CONFIG", "../../example.ilots.yaml")
-	l, err := newLoader(true)
+	l, err := newLoader()
 	if err != nil {
 		t.Fatal(err)
 	}

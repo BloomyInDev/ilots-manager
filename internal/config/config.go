@@ -24,6 +24,8 @@ type Config struct {
 	Rooms       Rooms
 	Modules     Modules
 	Entrypoints []Entrypoint
+	// Settings is every setting as resolved at load, for `config print` and /admin.
+	Settings []Setting
 }
 
 type Server struct {
@@ -111,27 +113,14 @@ const defaultFile = "ilots.yaml"
 
 // Load reads the file named by ILOTS_CONFIG, or ./ilots.yaml when it exists, then the environment.
 func Load() (Config, error) {
-	l, err := newLoader(false)
+	l, err := newLoader()
 	if err != nil {
 		return Config{}, err
 	}
 	return l.load()
 }
 
-// Describe lists every setting from the reads themselves, so `config print` cannot drift.
-func Describe() ([]Setting, error) {
-	l, err := newLoader(true)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := l.load(); err != nil {
-		return nil, err
-	}
-	return l.settings, nil
-}
-
 type loader struct {
-	record   bool
 	settings []Setting
 	// file holds the YAML's scalars by dotted key, such as "auth.oidc.client_id".
 	file           map[string]string
@@ -141,8 +130,8 @@ type loader struct {
 	bounceFailure  map[string]string
 }
 
-func newLoader(record bool) (*loader, error) {
-	l := &loader{record: record, file: map[string]string{}, used: map[string]bool{}}
+func newLoader() (*loader, error) {
+	l := &loader{file: map[string]string{}, used: map[string]bool{}}
 	path, explicit := os.LookupEnv("ILOTS_CONFIG")
 	if !explicit {
 		path = defaultFile
@@ -274,8 +263,9 @@ func (l *loader) load() (Config, error) {
 		src = "default"
 	}
 	for i, e := range eps {
-		l.notePlain(fmt.Sprintf("entrypoints[%d]", i), e.describe(), src)
+		l.notePlain(fmt.Sprintf("entrypoints[%d]", i), e.Summary(), src)
 	}
+	cfg.Settings = l.settings
 	return cfg, nil
 }
 
@@ -432,29 +422,20 @@ func (l *loader) boolean(key string, fallback bool) bool {
 }
 
 func (l *loader) note(key, v, src string) {
-	if l.record {
-		l.settings = append(l.settings, Setting{Key: key, Env: EnvName(key), Value: v, Source: src})
-	}
+	l.settings = append(l.settings, Setting{Key: key, Env: EnvName(key), Value: v, Source: src})
 }
 
 // notePlain records a YAML-only setting, which has no variable.
 func (l *loader) notePlain(key, v, src string) {
-	if l.record {
-		l.settings = append(l.settings, Setting{Key: key, Value: v, Source: src})
-	}
+	l.settings = append(l.settings, Setting{Key: key, Value: v, Source: src})
 }
 
 func (l *loader) warn(key, raw, fallback string) {
-	if !l.record {
-		slog.Warn("malformed setting, using default", "setting", key, "value", raw, "default", fallback)
-	}
+	slog.Warn("malformed setting, using default", "setting", key, "value", raw, "default", fallback)
 }
 
 // warnUnknown catches typos in the file, which would otherwise be ignored silently.
 func (l *loader) warnUnknown() {
-	if l.record {
-		return
-	}
 	for _, key := range l.unknown() {
 		slog.Warn("unknown setting in the config file", "setting", key)
 	}

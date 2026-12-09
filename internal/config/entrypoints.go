@@ -292,8 +292,8 @@ func hasDuplicate[T comparable](items []T) bool {
 	return false
 }
 
-// describe is one entry point as `config print` shows it.
-func (e Entrypoint) describe() string {
+// Summary is one entry point on a line, as `config print` shows it.
+func (e Entrypoint) Summary() string {
 	if e.TLS {
 		return e.describeType() + ", shown as wss://"
 	}

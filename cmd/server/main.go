@@ -46,7 +46,7 @@ func main() {
 					{
 						Name:   "print",
 						Usage:  "list every setting, its ILOTS_* variable and the value it resolves to",
-						Action: func(ctx context.Context, _ *cli.Command) error { return configPrint() },
+						Action: func(ctx context.Context, _ *cli.Command) error { return configPrint(cfg) },
 					},
 				},
 			},
