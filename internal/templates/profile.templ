@@ -1,0 +1,92 @@
+package templates
+
+import (
+	"time"
+
+	"github.com/bloomyindev/ilots-manager/internal/models"
+)
+
+type ProfileView struct {
+	User              models.User
+	Rooms             int
+	Sessions          int
+	CanChangePassword bool
+	Notice            string
+	Error             string
+}
+
+templ Profile(v ProfileView) {
+	@Layout("Profile") {
+		<div class="page-head">
+			<h1>{ v.User.Username }</h1>
+		</div>
+		if v.Notice != "" {
+			<p class="notice" role="status">{ v.Notice }</p>
+		}
+		if v.Error != "" {
+			<p class="alert" role="alert">{ v.Error }</p>
+		}
+		<section class="panel">
+			<h2>Account</h2>
+			<dl class="facts">
+				<dt>Login</dt>
+				<dd>
+					if v.User.OIDCSub != "" {
+						single sign-on
+					} else {
+						local password
+					}
+				</dd>
+				<dt>Role</dt>
+				<dd>
+					if v.User.Admin {
+						admin
+					} else {
+						member
+					}
+				</dd>
+				<dt>Rooms</dt>
+				<dd><a href="/">{ plural(v.Rooms, "room", "rooms") }</a></dd>
+				<dt>Created</dt>
+				<dd>{ v.User.CreatedAt.Format("2006-01-02") }</dd>
+				if !v.User.LastLogin.IsZero() {
+					<dt>Last login</dt>
+					<dd><time datetime={ v.User.LastLogin.Format(time.RFC3339) }>{ v.User.LastLogin.Format("2006-01-02 15:04") }</time></dd>
+				}
+			</dl>
+		</section>
+		if v.CanChangePassword {
+			<section class="panel">
+				<h2>Change password</h2>
+				<form class="stack" method="post" action="/profile/password">
+					<input type="text" name="username" value={ v.User.Username } autocomplete="username" hidden/>
+					<div class="field">
+						<label for="current">Current password</label>
+						<input type="password" id="current" name="current" autocomplete="current-password" required/>
+					</div>
+					<div class="field">
+						<label for="new">New password</label>
+						<input type="password" id="new" name="new" autocomplete="new-password" required/>
+					</div>
+					<div class="field">
+						<label for="confirm">New password again</label>
+						<input type="password" id="confirm" name="confirm" autocomplete="new-password" required/>
+					</div>
+					<p class="hint">Your other sessions are logged out when it changes.</p>
+					<button class="btn" type="submit">Change password</button>
+				</form>
+			</section>
+		}
+		<section class="panel">
+			<h2>Sessions</h2>
+			<p>
+				You are logged in on { plural(v.Sessions, "browser", "browsers") }, this one included.
+			</p>
+			if v.Sessions > 1 {
+				<form method="post" action="/profile/sessions">
+					<button class="btn btn-quiet" type="submit">Log out everywhere else</button>
+				</form>
+			}
+		</section>
+	}
+}

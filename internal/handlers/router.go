@@ -36,6 +36,9 @@ func (h *Handlers) Router(static fs.FS) http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(h.Auth.RequireUser)
 		r.Get("/", h.home)
+		r.Get("/profile", h.profile)
+		r.Post("/profile/password", h.changePassword)
+		r.Post("/profile/sessions", h.endOtherSessions)
 	})
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(h.Auth.RequireAdmin)

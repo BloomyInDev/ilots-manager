@@ -173,6 +173,9 @@ ABI v1, JSON in, JSON out:
 - Admin under `oidc`: with `auth.oidc.admin_group` set, membership of that group decides at
   every login, and `user admin` refuses OIDC accounts. Leaving the group drops admin at the next
   login; a session already open keeps it until it ends. Unset, `user admin <name>` decides.
+- `/profile`, from the menu on the username, shows the account and its sessions. A local account
+  changes its password there after typing the current one (a stolen session cookie alone can't
+  lock the owner out), which also ends its other sessions; "Log out everywhere else" does that alone.
 - `/admin`, for admins only, is read-only: an overview with what needs a look (a full pool, a seed
   newer than the server, a tracker gap in the last 24 h, module failures) and one card per page.
   The pages list every room, each entry point with its leases, the accounts with their last login,
