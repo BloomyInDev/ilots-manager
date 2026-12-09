@@ -4,6 +4,7 @@ Run it with Archipelago's own interpreter, so its classes can be unpickled:
     third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago multidata seed.zip
     third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago save seed.apsave
     third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago version
+    third_party/.venv/bin/python tools/ap-export/ap_export.py --archipelago third_party/archipelago commands
 """
 
 import argparse
@@ -67,6 +68,27 @@ def version() -> dict:
     return {"version": list(version_tuple)}
 
 
+def commands() -> dict:
+    """The ! commands MultiServer answers in chat, arguments read as its own !help reads them."""
+    import inspect
+    from MultiServer import ClientMessageProcessor
+
+    out = []
+    for name, method in ClientMessageProcessor.commands.items():
+        args = []
+        for arg, param in inspect.signature(method).parameters.items():
+            if arg == "self":
+                continue
+            if param.kind is param.VAR_POSITIONAL:
+                args.append(f"[{arg}...]")
+            elif param.default is param.empty:
+                args.append(f"<{arg}>")
+            else:
+                args.append(f"[{arg}]")
+        out.append({"name": name, "args": " ".join(args), "doc": inspect.getdoc(method) or ""})
+    return {"commands": out}
+
+
 def save(path: str) -> dict:
     """Team 0 only, as WebHost's tracker. game_options is left out: it holds both passwords."""
     import zlib
@@ -108,9 +130,10 @@ def main() -> None:
     sub.add_parser("multidata", help="a generated .zip or .archipelago").add_argument("file")
     sub.add_parser("save", help="a MultiServer .apsave").add_argument("file")
     sub.add_parser("version", help="the Archipelago version of the checkout")
+    sub.add_parser("commands", help="the ! commands MultiServer answers in chat")
     args = parser.parse_args()
 
-    file = os.path.abspath(args.file) if args.kind != "version" else None
+    file = os.path.abspath(args.file) if hasattr(args, "file") else None
     sys.path.insert(0, os.path.abspath(args.archipelago))
     os.chdir(args.archipelago)
 
@@ -120,6 +143,8 @@ def main() -> None:
             result = multidata(file)
         elif args.kind == "save":
             result = save(file)
+        elif args.kind == "commands":
+            result = commands()
         else:
             result = version()
     json.dump(result, sys.stdout)

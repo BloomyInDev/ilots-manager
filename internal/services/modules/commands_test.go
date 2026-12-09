@@ -6,9 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,31 +14,13 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
-// The reserved names must follow the pinned MultiServer.py, or a module could shadow a new command.
-func TestUpstreamCommandsMatchMultiServer(t *testing.T) {
-	src, err := os.ReadFile("../../../third_party/archipelago/MultiServer.py")
-	if err != nil {
-		t.Skip("no Archipelago checkout; run make archipelago")
-	}
-	text := string(src)
-	start := strings.Index(text, "\nclass CommandProcessor(")
-	end := strings.Index(text, "\nclass ServerCommandProcessor(")
-	if start < 0 || end < start {
-		t.Fatal("MultiServer.py no longer has the command processor classes this test reads")
-	}
-	var upstream []string
-	for _, m := range regexp.MustCompile(`def _cmd_(\w+)\(`).FindAllStringSubmatch(text[start:end], -1) {
-		upstream = append(upstream, m[1])
-	}
-	var ours []string
-	for _, c := range upstreamCommands {
-		ours = append(ours, c.Name)
-	}
-	slices.Sort(upstream)
-	slices.Sort(ours)
-	if !slices.Equal(upstream, ours) {
-		t.Errorf("MultiServer's ! commands are %v, upstreamCommands has %v", upstream, ours)
-	}
+// testUpstream stands for what ap-export reads from MultiServer: "hint_location" has our wording,
+// "newcmd" only its docstring.
+var testUpstream = []Command{
+	{Name: "help", Help: "Returns the help listing"},
+	{Name: "players", Help: "Get information about connected and missing players."},
+	{Name: "hint_location", Args: "[location]", Help: "Use !hint_location {location_name},\nfor example ..."},
+	{Name: "newcmd", Args: "<thing>", Help: "Does something new.\nMore lines."},
 }
 
 func TestParseCommand(t *testing.T) {
@@ -87,7 +67,7 @@ func commandHost(t *testing.T, settings map[string]map[string]string) (*Host, mo
 		t.Fatal(err)
 	}
 	var lines []said
-	h := &Host{DB: database, Timeout: 5 * time.Second, Settings: settings, Say: func(roomID, text string) bool {
+	h := &Host{DB: database, Timeout: 5 * time.Second, Settings: settings, Upstream: testUpstream, Say: func(roomID, text string) bool {
 		lines = append(lines, said{roomID, text})
 		return true
 	}}
@@ -148,12 +128,17 @@ func TestHelpListsModulesThenUpstream(t *testing.T) {
 		t.Fatal("!help went on to MultiServer")
 	}
 	got := answer(ctx)
-	want := []string{"Commands of this room's modules:", "!ping [text]: Answers ping (Probe)", "Archipelago commands:", "!help: Lists the commands"}
-	if len(got) != 3+len(upstreamCommands) || !slices.Equal(got[:4], want) {
-		t.Errorf("!help said %q", got)
+	want := []string{
+		"Commands of this room's modules:",
+		"!ping [text]: Answers ping (Probe)",
+		"Archipelago commands:",
+		"!help: Lists the commands",
+		"!players: Connected and missing players",
+		"!hint_location [location]: Hints a location",
+		"!newcmd <thing>: Does something new.",
 	}
-	if !slices.Contains(got, "!hint_location [location]: Hints a location") {
-		t.Errorf("!help left out MultiServer's own commands: %q", got)
+	if !slices.Equal(got, want) {
+		t.Errorf("!help said %q", got)
 	}
 }
 
@@ -182,12 +167,13 @@ func TestUpstreamCommandRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, cmds := range []string{"Hint", "!players", "two words", "!"} {
+	for _, cmds := range []string{"Players", "!newcmd", "two words", "!"} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "probe.wasm"), probe, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		h := &Host{Timeout: 5 * time.Second, Settings: map[string]map[string]string{"probe": {"commands": cmds}}}
+		h := &Host{Timeout: 5 * time.Second, Upstream: testUpstream,
+			Settings: map[string]map[string]string{"probe": {"commands": cmds}}}
 		if err := h.Load(context.Background(), dir); err == nil {
 			h.Close(context.Background())
 			t.Errorf("a module declaring %q loaded", cmds)

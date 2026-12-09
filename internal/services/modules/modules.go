@@ -122,6 +122,9 @@ type Host struct {
 	// Running and Presence answer room_state; Presence is nil for a sleeping room.
 	Running  func(roomID string) bool
 	Presence func(roomID string) map[int]Presence
+	// Upstream are MultiServer's own chat commands, Help being their docstring. Set before Load: no
+	// module may declare one, and !help lists them after the modules'.
+	Upstream []Command
 
 	modules []*Module
 	// closed stops Dispatch once Close has run: rooms still log their sleep during shutdown.
@@ -285,7 +288,7 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
 	m.Name = cmp.Or(m.Name, m.ID)
-	if err := checkCommands(m.Commands); err != nil {
+	if err := h.checkCommands(m.Commands); err != nil {
 		_ = compiled.Close(ctx)
 		return nil, err
 	}

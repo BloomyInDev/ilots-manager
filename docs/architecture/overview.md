@@ -171,13 +171,15 @@ ABI v1, JSON in, JSON out:
   `!`, `args` the rest of the line trimmed, and `slot` the sender. The proxy takes such a `Say` out of
   what MultiServer receives, so nobody sees it in chat and MultiServer never answers "command not
   found"; every other `Say` passes untouched. Names match without regard to case.
-- A module may not declare one of MultiServer's own `!` commands (`ClientMessageProcessor` in the
-  pinned `MultiServer.py`: `upstreamCommands` in `internal/services/modules/commands.go`, checked by a
-  test against the submodule): it fails to load. Enabling a module whose command another enabled
+- A module may not declare one of MultiServer's own `!` commands: it fails to load. `serve` reads
+  them at startup with `ap-export commands` (the Archipelago the rooms run, so an upgrade needs no
+  code change) and refuses to start if that fails. Enabling a module whose command another enabled
   module of the room declares is refused (409); among `enabled_by_default`, the later one stays off.
 - `!help` is the host's, never MultiServer's: it answers privately with the commands of the room's
-  modules, then MultiServer's own from that same list. Forwarding it would have meant parsing
-  MultiServer's reply to splice ours in, and its `!help` is broadcast to the room as chat.
+  modules, then MultiServer's own from that same list, worded by `upstreamWording` in
+  `internal/services/modules/commands.go` or else by the first line of their docstring. Forwarding it
+  would have meant parsing MultiServer's reply to splice ours in, and its `!help` is broadcast to the
+  room as chat.
 - `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
   their calls, failures and average call time since startup, and each one's last 20 failures.
 - Turning a module on clears its kv for the room and replays the room's whole event log to it
@@ -288,6 +290,7 @@ arguments. Anyone who reads the DB can join every room and run admin commands on
 ap-export multidata <file.zip|file.archipelago>   # slots, games, locations, item placements
 ap-export save <file.apsave>                      # checks, received items, hints, client status
 ap-export version                                 # the Archipelago version of the checkout
+ap-export commands                                # MultiServer's ! chat commands: name, args, docstring
 ```
 
 Both formats are zlib-compressed Python pickles of Archipelago's classes, loaded with

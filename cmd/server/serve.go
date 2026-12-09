@@ -77,6 +77,14 @@ func serve(cfg config.Config) error {
 	mods := &modules.Host{DB: database, Say: run.Command, Running: run.Running, Timeout: cfg.Modules.Timeout,
 		Settings: cfg.Modules.Settings, EnabledByDefault: cfg.Modules.EnabledByDefault,
 		BounceTimeout: cfg.Modules.BounceTimeout, BounceFailure: bounceFailure}
+	exporter := apexport.Exporter{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago}
+	upstream, err := exporter.Commands(context.Background())
+	if err != nil {
+		return fmt.Errorf("read MultiServer's chat commands: %w", err)
+	}
+	for _, c := range upstream {
+		mods.Upstream = append(mods.Upstream, modules.Command{Name: c.Name, Args: c.Args, Help: c.Doc})
+	}
 	if err := mods.Load(context.Background(), cfg.Paths.Modules); err != nil {
 		return err
 	}
@@ -148,7 +156,6 @@ func serve(cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("mount static assets: %w", err)
 	}
-	exporter := apexport.Exporter{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago}
 	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Entrypoints: eps, Dir: cfg.RoomsDir(),
 		Exporter: exporter, Changed: hub.Notify}
 	// A tracker visit makes a running room save at most every 10 s, so it lags by that much.

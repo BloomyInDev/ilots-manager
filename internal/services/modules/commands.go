@@ -1,6 +1,7 @@
 package modules
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,35 +23,35 @@ type Command struct {
 // ErrCommandTaken refuses to enable a module whose command another enabled module already has.
 var ErrCommandTaken = errors.New("chat command taken")
 
-// upstreamCommands are the ! commands of ClientMessageProcessor in the pinned MultiServer.py. No
-// module may declare one, and the host's !help lists them after the modules'.
-var upstreamCommands = []Command{
-	{"help", "", "Lists the commands"},
-	{"license", "", "Archipelago's license"},
-	{"options", "", "Lists the server options"},
-	{"admin", "[command]", "Remote administration, after !admin login <password>"},
-	{"players", "", "Connected and missing players"},
-	{"status", "[tag]", "Status of your team, or who has a tag"},
-	{"release", "", "Sends the remaining items of your world to their recipients"},
-	{"collect", "", "Sends your remaining items to yourself"},
-	{"countdown", "[seconds]", "Starts a countdown"},
-	{"remaining", "", "Remaining items in your game"},
-	{"missing", "[filter]", "Missing location checks"},
-	{"checked", "[filter]", "Done location checks"},
-	{"alias", "[name]", "Sets your alias"},
-	{"getitem", "<item>", "Cheats in an item, if the server allows it"},
-	{"hint", "[item]", "Hints an item"},
-	{"hint_location", "[location]", "Hints a location"},
+// upstreamWording replaces, in !help, the first line of a MultiServer command's docstring. A
+// command missing here still shows, with that line.
+var upstreamWording = map[string]string{
+	"help":          "Lists the commands",
+	"license":       "Archipelago's license",
+	"options":       "Lists the server options",
+	"admin":         "Remote administration, after !admin login <password>",
+	"players":       "Connected and missing players",
+	"status":        "Status of your team, or who has a tag",
+	"release":       "Sends the remaining items of your world to their recipients",
+	"collect":       "Sends your remaining items to yourself",
+	"countdown":     "Starts a countdown",
+	"remaining":     "Remaining items in your game",
+	"missing":       "Missing location checks",
+	"checked":       "Done location checks",
+	"alias":         "Sets your alias",
+	"getitem":       "Cheats in an item, if the server allows it",
+	"hint":          "Hints an item",
+	"hint_location": "Hints a location",
 }
 
 // checkCommands normalizes a module's command names and refuses an empty, spaced or upstream one.
-func checkCommands(cmds []Command) error {
+func (h *Host) checkCommands(cmds []Command) error {
 	for i := range cmds {
 		name := strings.ToLower(strings.TrimPrefix(cmds[i].Name, "!"))
 		if name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
 			return fmt.Errorf("invalid chat command %q", cmds[i].Name)
 		}
-		if slices.ContainsFunc(upstreamCommands, func(c Command) bool { return c.Name == name }) {
+		if slices.ContainsFunc(h.Upstream, func(c Command) bool { return c.Name == name }) {
 			return fmt.Errorf("chat command !%s is MultiServer's", name)
 		}
 		cmds[i].Name = name
@@ -116,7 +117,7 @@ func (h *Host) Command(roomID string, slot int, text string) func(context.Contex
 		return nil
 	}
 	if name == "help" {
-		return func(context.Context) []string { return help(mods) }
+		return func(context.Context) []string { return h.help(mods) }
 	}
 	i := slices.IndexFunc(mods, func(m *Module) bool { return declares(m, name) })
 	if i < 0 {
@@ -154,7 +155,7 @@ func (h *Host) Command(roomID string, slot int, text string) func(context.Contex
 	}
 }
 
-func help(mods []*Module) []string {
+func (h *Host) help(mods []*Module) []string {
 	line := func(c Command) string {
 		return strings.Join(strings.Fields("!"+c.Name+" "+c.Args), " ") + ": " + c.Help
 	}
@@ -168,7 +169,9 @@ func help(mods []*Module) []string {
 		}
 	}
 	out = append(out, "Archipelago commands:")
-	for _, c := range upstreamCommands {
+	for _, c := range h.Upstream {
+		first, _, _ := strings.Cut(c.Help, "\n")
+		c.Help = cmp.Or(upstreamWording[c.Name], first)
 		out = append(out, line(c))
 	}
 	return out

@@ -32,6 +32,21 @@ func TestMultidata(t *testing.T) {
 	}
 }
 
+func TestCommands(t *testing.T) {
+	cmds, err := testExporter(t).Commands(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]string{}
+	for _, c := range cmds {
+		args[c.Name] = c.Args
+	}
+	if len(cmds) < 10 || cmds[0].Name != "help" || args["getitem"] != "<item_name>" || args["hint"] != "[item_name]" ||
+		args["players"] != "" {
+		t.Errorf("commands %+v", cmds)
+	}
+}
+
 func TestVersion(t *testing.T) {
 	v, err := testExporter(t).Version(context.Background())
 	if err != nil || VersionString(v) != "0.6.8" {

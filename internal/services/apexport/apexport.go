@@ -103,6 +103,23 @@ func (e Exporter) Version(ctx context.Context) ([]int, error) {
 	return out.Version, err
 }
 
+// ServerCommand is a ! command MultiServer answers in chat.
+type ServerCommand struct {
+	Name string `json:"name"`
+	// Args reads like "<item_name> [filter_text]": <required>, [optional].
+	Args string `json:"args"`
+	Doc  string `json:"doc"`
+}
+
+// Commands are MultiServer's own chat commands, in the order its !help lists them.
+func (e Exporter) Commands(ctx context.Context) ([]ServerCommand, error) {
+	var out struct {
+		Commands []ServerCommand `json:"commands"`
+	}
+	err := e.run(ctx, &out, "commands")
+	return out.Commands, err
+}
+
 func (e Exporter) Save(ctx context.Context, file string) (Save, error) {
 	var out Save
 	err := e.run(ctx, &out, "save", file)
