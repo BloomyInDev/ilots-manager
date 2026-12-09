@@ -64,8 +64,9 @@ func TestTrapCounter(t *testing.T) {
 	}
 	got := panels[0].HTML
 	for _, want := range []string{
-		`<tr><td>Bob</td><td class="center">3</td><td class="muted">Ice Trap ×2, Bee Trap</td></tr>`,
-		`<tr class="mine"><td>Alice<span class="you">you</span></td><td class="center">1</td>`,
+		`<tr><td>Bob</td><td class="center">3</td><td class="center">0</td><td class="muted">Ice Trap ×2, Bee Trap</td></tr>`,
+		// Alice's own Bomb Trap is received but not sent.
+		`<tr class="mine"><td>Alice<span class="you">you</span></td><td class="center">1</td><td class="center">3</td>`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("panel lacks %s:\n%s", want, got)
@@ -75,6 +76,6 @@ func TestTrapCounter(t *testing.T) {
 		t.Errorf("a non-trap was counted:\n%s", got)
 	}
 	if strings.Index(got, "Bob") > strings.Index(got, "Alice") {
-		t.Errorf("not sorted by total:\n%s", got)
+		t.Errorf("not sorted by received:\n%s", got)
 	}
 }
