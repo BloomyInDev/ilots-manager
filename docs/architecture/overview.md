@@ -155,6 +155,8 @@ ABI v1, JSON in, JSON out:
   (250 ms), waiting for the module included. On an error or a timeout the module's policy applies:
   `open` hands the bounce on unchanged, `closed` drops it. The manifest's `bounce_failure` sets it,
   `modules.bounce_failure.<id>` overrides it, and `open` is the default.
+- `modules/traps` counts the traps each slot receives: an `ItemSend` whose `item.flags` has bit 4
+  set, counted for its `receiving` slot under the name of the event's item part.
 - `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
   their calls, failures and average call time since startup, and each one's last 20 failures.
 - Turning a module on clears its kv for the room and replays the room's whole event log to it

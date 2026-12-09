@@ -15,17 +15,20 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
-// modulesDir holds the deathlink module, probeDir the probe from testdata, dlgroupsDir dlgroups.
-var modulesDir, probeDir, dlgroupsDir string
+// modulesDir holds the deathlink module, probeDir the probe from testdata, dlgroupsDir dlgroups,
+// trapsDir traps.
+var modulesDir, probeDir, dlgroupsDir, trapsDir string
 
 func TestMain(m *testing.M) {
 	modulesDir = buildModule("../../../modules/deathlink", "deathlink")
 	probeDir = buildModule("testdata/probe", "probe")
 	dlgroupsDir = buildModule("../../../modules/dlgroups", "dlgroups")
+	trapsDir = buildModule("../../../modules/traps", "traps")
 	code := m.Run()
 	_ = os.RemoveAll(modulesDir)
 	_ = os.RemoveAll(probeDir)
 	_ = os.RemoveAll(dlgroupsDir)
+	_ = os.RemoveAll(trapsDir)
 	os.Exit(code)
 }
 
