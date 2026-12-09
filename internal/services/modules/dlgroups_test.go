@@ -71,18 +71,20 @@ func TestDeathlinkGroups(t *testing.T) {
 		}
 		return resp
 	}
-	form := map[string][]string{"group:Open World": {" open worlds "}, "group:Puzzle": {""}}
+	form := map[string][]string{"group:1": {" friends "}, "group:5": {"friends"}, "group:4": {"friends"},
+		"group:2": {""}}
 	if resp := post(false, form); resp.Status != 403 {
 		t.Errorf("a visitor changed the groups: %d", resp.Status)
 	}
-	if resp := post(true, form); resp.Status != 200 || !strings.Contains(resp.HTML, `value="open worlds"`) {
+	if resp := post(true, form); resp.Status != 200 || !strings.Contains(resp.HTML, `value="friends"`) {
 		t.Errorf("save = %+v", resp)
 	}
 
-	if slots, op := targets(1); !slices.Equal(slots, []int{1, 3}) || op != "and" {
+	// Link is an item link group, not a player: naming a group for it is ignored.
+	if slots, op := targets(1); !slices.Equal(slots, []int{1, 5}) || op != "and" {
 		t.Errorf("from Alice: %v %s", slots, op)
 	}
-	if slots, _ := targets(2); !slices.Equal(slots, []int{2, 5}) {
+	if slots, _ := targets(2); !slices.Equal(slots, []int{2, 3}) {
 		t.Errorf("from Bob: %v", slots)
 	}
 	if _, ok := h.TransformBounce(ctx, "abc", 9, json.RawMessage(deathBounce)); ok {
@@ -90,12 +92,12 @@ func TestDeathlinkGroups(t *testing.T) {
 	}
 
 	panels := h.Panels(ctx, room, Viewer{})
-	if len(panels) != 1 || !strings.Contains(panels[0].HTML, "<td>open worlds</td><td>Open World</td>") ||
-		!strings.Contains(panels[0].HTML, "<td>Everyone else</td><td>Platformer, Puzzle</td>") {
+	if len(panels) != 1 || !strings.Contains(panels[0].HTML, "<td>friends</td><td>Alice, Dave</td>") ||
+		!strings.Contains(panels[0].HTML, "<td>Everyone else</td><td>Bob, Carol</td>") {
 		t.Errorf("panel = %+v", panels)
 	}
 	_, resp, err := h.Route(ctx, room, "dlgroups", Request{Method: "GET", Path: "/"})
-	if err != nil || strings.Contains(resp.HTML, "<input") || !strings.Contains(resp.HTML, "<td>Alice, Carol</td><td>open worlds</td>") {
+	if err != nil || strings.Contains(resp.HTML, "<input") || !strings.Contains(resp.HTML, "<td>Dave</td><td>Puzzle</td><td>friends</td>") {
 		t.Errorf("visitor page = %+v, err %v", resp, err)
 	}
 }

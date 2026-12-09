@@ -1,4 +1,4 @@
-// Deathlink groups: a death only reaches the players whose game is in the same group as the sender's.
+// Deathlink groups: a death only reaches the players in the same group as the sender.
 package main
 
 import (
@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/extism/go-pdk"
@@ -13,12 +14,12 @@ import (
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
 )
 
-// groups maps a game to its group; a game missing from it is in the unnamed group.
-type groups map[string]string
+// groups maps a slot to its group; a slot missing from it is in the unnamed group.
+type groups map[int]string
 
 func load() groups {
 	g := groups{}
-	if data := sdk.KVGet("groups"); data != nil {
+	if data := sdk.KVGet("slots"); data != nil {
 		_ = json.Unmarshal(data, &g)
 	}
 	return g
@@ -26,12 +27,12 @@ func load() groups {
 
 func save(g groups) {
 	data, _ := json.Marshal(g)
-	sdk.KVSet("groups", data)
+	sdk.KVSet("slots", data)
 }
 
 //go:wasmexport manifest
 func manifest() int32 {
-	_ = pdk.OutputJSON(sdk.Manifest{Name: "Deathlink groups", Version: "1.0.0", Panel: true, Routes: true,
+	_ = pdk.OutputJSON(sdk.Manifest{Name: "Deathlink groups", Version: "2.0.0", Panel: true, Routes: true,
 		BounceTags: []string{"DeathLink"}, BounceFailure: sdk.FailClosed})
 	return 0
 }
@@ -48,15 +49,14 @@ func transformBounce() int32 {
 		_ = pdk.OutputJSON(sdk.BounceOutput{Bounce: in.Bounce})
 		return 0
 	}
-	i := slices.IndexFunc(in.Room.Slots, func(s sdk.Slot) bool { return s.Slot == in.Slot })
-	if i < 0 {
+	if !slices.ContainsFunc(in.Room.Slots, func(s sdk.Slot) bool { return s.Slot == in.Slot }) {
 		pdk.SetErrorString(fmt.Sprintf("slot %d is not in the room", in.Slot))
 		return 1
 	}
-	group := g[in.Room.Slots[i].Game]
+	group := g[in.Slot]
 	members := []int{}
-	for _, s := range in.Room.Slots {
-		if s.Type == "player" && g[s.Game] == group {
+	for _, s := range players(in.Room) {
+		if g[s.Slot] == group {
 			members = append(members, s.Slot)
 		}
 	}
@@ -72,20 +72,15 @@ func transformBounce() int32 {
 	return 0
 }
 
-// games lists the room's games in slot order, each with its players.
-func games(room sdk.Room) ([]string, map[string][]string) {
-	var order []string
-	players := map[string][]string{}
+// players are the room's slots without item link groups, in slot order.
+func players(room sdk.Room) []sdk.Slot {
+	var out []sdk.Slot
 	for _, s := range room.Slots {
-		if s.Type != "player" {
-			continue
+		if s.Type == "player" {
+			out = append(out, s)
 		}
-		if _, ok := players[s.Game]; !ok {
-			order = append(order, s.Game)
-		}
-		players[s.Game] = append(players[s.Game], s.Name)
 	}
-	return order, players
+	return out
 }
 
 func groupName(name string) string {
@@ -107,24 +102,23 @@ func panel() int32 {
 	if len(g) == 0 {
 		b.WriteString(`<p class="muted">No groups: every death reaches everyone.</p>`)
 	} else {
-		order, _ := games(in.Room)
 		byGroup := map[string][]string{}
 		var names []string
-		for _, game := range order {
-			if _, ok := byGroup[g[game]]; !ok {
-				names = append(names, g[game])
+		for _, s := range players(in.Room) {
+			if _, ok := byGroup[g[s.Slot]]; !ok {
+				names = append(names, g[s.Slot])
 			}
-			byGroup[g[game]] = append(byGroup[g[game]], game)
+			byGroup[g[s.Slot]] = append(byGroup[g[s.Slot]], s.Name)
 		}
 		slices.Sort(names)
-		b.WriteString(`<table><thead><tr><th>Group</th><th>Games</th></tr></thead><tbody>`)
+		b.WriteString(`<table><thead><tr><th>Group</th><th>Players</th></tr></thead><tbody>`)
 		for _, name := range names {
 			fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td></tr>`, html.EscapeString(groupName(name)),
 				html.EscapeString(strings.Join(byGroup[name], ", ")))
 		}
 		b.WriteString(`</tbody></table>`)
 	}
-	fmt.Fprintf(&b, `<p><a href="%s/">Groups by game</a></p>`, html.EscapeString(in.Room.Base))
+	fmt.Fprintf(&b, `<p><a href="%s/">Groups by player</a></p>`, html.EscapeString(in.Room.Base))
 	pdk.OutputString(b.String())
 	return 0
 }
@@ -140,7 +134,6 @@ func handleRoute() int32 {
 		_ = pdk.OutputJSON(sdk.Response{Status: 404, HTML: `<p>No such page.</p>`})
 		return 0
 	}
-	order, players := games(in.Room)
 	g := load()
 	var b strings.Builder
 	if in.Method == "POST" {
@@ -149,28 +142,27 @@ func handleRoute() int32 {
 			return 0
 		}
 		g = groups{}
-		for _, game := range order {
-			if name := strings.TrimSpace(firstValue(in.Form["group:"+game])); name != "" {
-				g[game] = name
+		for _, s := range players(in.Room) {
+			if name := strings.TrimSpace(firstValue(in.Form["group:"+strconv.Itoa(s.Slot)])); name != "" {
+				g[s.Slot] = name
 			}
 		}
 		save(g)
 		b.WriteString(`<p class="alert" role="status">Groups saved.</p>`)
 	}
-	b.WriteString(`<p>A death only reaches the players whose game is in the sender's group. Games with no
-group form one group together; with no group at all, every death reaches everyone.</p>`)
+	b.WriteString(`<p>A death only reaches the players in the sender's group. Players with no group form
+one group together; with no group at all, every death reaches everyone.</p>`)
 	if in.Viewer.Manager {
 		fmt.Fprintf(&b, `<form class="stack" method="post" action="%s/">`, html.EscapeString(in.Room.Base))
 	}
-	b.WriteString(`<table><thead><tr><th>Game</th><th>Players</th><th>Group</th></tr></thead><tbody>`)
-	for _, game := range order {
-		fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>`, html.EscapeString(game),
-			html.EscapeString(strings.Join(players[game], ", ")))
+	b.WriteString(`<table><thead><tr><th>Player</th><th>Game</th><th>Group</th></tr></thead><tbody>`)
+	for _, s := range players(in.Room) {
+		fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>`, html.EscapeString(s.Name), html.EscapeString(s.Game))
 		if in.Viewer.Manager {
-			fmt.Fprintf(&b, `<input name="%s" value="%s" placeholder="Everyone else" aria-label="Group of %s"/>`,
-				html.EscapeString("group:"+game), html.EscapeString(g[game]), html.EscapeString(game))
+			fmt.Fprintf(&b, `<input name="group:%d" value="%s" placeholder="Everyone else" aria-label="Group of %s"/>`,
+				s.Slot, html.EscapeString(g[s.Slot]), html.EscapeString(s.Name))
 		} else {
-			b.WriteString(html.EscapeString(groupName(g[game])))
+			b.WriteString(html.EscapeString(groupName(g[s.Slot])))
 		}
 		b.WriteString(`</td></tr>`)
 	}
