@@ -152,6 +152,56 @@ func TestWakeLeasesAnAddress(t *testing.T) {
 	}
 }
 
+func TestWakeAsync(t *testing.T) {
+	s := testService(t)
+	changes := make(chan string, 16)
+	s.Changed = func(id string) { changes <- id }
+	room, err := s.Create(context.Background(), ownerID, "Room", "pw", ".zip", seed(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.State(room.ID); got != Asleep {
+		t.Fatalf("before: %s", got)
+	}
+
+	s.WakeAsync(room)
+	s.WakeAsync(room)
+	if got := s.State(room.ID); got != Starting {
+		t.Errorf("right after: %s", got)
+	}
+	deadline := time.After(30 * time.Second)
+	for s.State(room.ID) != Running {
+		select {
+		case <-changes:
+		case <-deadline:
+			t.Fatalf("never running, last state %s", s.State(room.ID))
+		}
+	}
+	if s.WakeFailed(room.ID) {
+		t.Error("failed after a good start")
+	}
+}
+
+func TestWakeAsyncFailure(t *testing.T) {
+	s := testService(t)
+	changes := make(chan string, 16)
+	s.Changed = func(id string) { changes <- id }
+	room, err := s.Create(context.Background(), ownerID, "Room", "pw", ".zip", seed(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(s.roomDir(room.ID), "seed.zip")); err != nil {
+		t.Fatal(err)
+	}
+
+	s.WakeAsync(room)
+	<-changes
+	<-changes
+	if got := s.State(room.ID); got != Asleep || !s.WakeFailed(room.ID) {
+		t.Errorf("state %s, failed %v; want asleep and failed", got, s.WakeFailed(room.ID))
+	}
+}
+
 func TestCreateRejectsGarbage(t *testing.T) {
 	s := testService(t)
 	_, err := s.Create(context.Background(), ownerID, "Bad", "", ".zip", bytes.NewReader([]byte("not a zip")), nil)

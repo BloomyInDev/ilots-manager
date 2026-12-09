@@ -150,7 +150,7 @@ func serve(cfg config.Config) error {
 	}
 	exporter := apexport.Exporter{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago}
 	roomSvc := &rooms.Service{DB: database, Runner: run, Observer: obs, Entrypoints: eps, Dir: cfg.RoomsDir(),
-		Exporter: exporter}
+		Exporter: exporter, Changed: hub.Notify}
 	// A tracker visit makes a running room save at most every 10 s, so it lags by that much.
 	trackerSvc := &tracker.Service{Rooms: roomSvc, Exporter: exporter, SaveEvery: 10 * time.Second, SaveWait: 2 * time.Second}
 	feedSvc := &feed.Service{DB: database, Tracker: trackerSvc}

@@ -41,6 +41,7 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.With(h.requireManager).Get("/{id}/manage", h.manageRoom)
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Post("/{id}/claim", h.claimSlot)
+	r.Post("/{id}/wake", h.wakeRoom)
 	r.Get("/{id}/live", h.roomLive)
 	r.Get("/{id}/panels/{module}", h.modulePanel)
 	r.With(h.requireManager).Get("/{id}/console", h.consoleLog)
@@ -230,18 +231,11 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	view := templates.RoomView{Room: room, Slots: slots, Manager: h.Auth.CanManage(r, room)}
-	// Opening the page is what wakes a sleeping room, as on archipelago.gg.
-	if _, err := h.Rooms.Wake(r.Context(), room); err != nil {
-		slog.Error("wake room", "room", room.ID, "err", err)
-		view.WakeError = "check the server log on the host"
-	}
-	addresses, err := h.Rooms.Addresses(room.ID)
-	if err != nil {
+	var err error
+	if view.Connect, err = h.connectView(room); err != nil {
 		fail(w, r, err)
 		return
 	}
-	view.Addresses = addresses
-	view.Running = h.Rooms.Running(room.ID)
 	view.States = h.Rooms.PlayerStates(room.ID)
 
 	files, err := h.Rooms.Files(room.ID)
@@ -256,6 +250,37 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 	view.Mine = claimedSlots(r, room, slots)
 	view.Panels = h.Modules.Panels(r.Context(), room, h.viewer(r, room, slots))
 	render(w, r, http.StatusOK, templates.RoomPage(view))
+}
+
+func (h *Handlers) connectView(room models.Room) (templates.ConnectView, error) {
+	v := templates.ConnectView{RoomID: room.ID, State: h.Rooms.State(room.ID), Password: room.Password != ""}
+	switch v.State {
+	case rooms.Running:
+		var err error
+		v.Addresses, err = h.Rooms.Addresses(room.ID)
+		return v, err
+	case rooms.Asleep:
+		v.WakeFailed = h.Rooms.WakeFailed(room.ID)
+	}
+	return v, nil
+}
+
+// wakeRoom starts the room for anyone who may enter it; the page follows the start over /live.
+func (h *Handlers) wakeRoom(w http.ResponseWriter, r *http.Request) {
+	room, _, ok := h.loadRoom(w, r)
+	if !ok {
+		return
+	}
+	if !h.Auth.CanEnter(r, room) {
+		http.NotFound(w, r)
+		return
+	}
+	h.Rooms.WakeAsync(room)
+	if r.Header.Get("Accept") == "text/plain" {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	http.Redirect(w, r, "/rooms/"+room.ID, http.StatusSeeOther)
 }
 
 func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {

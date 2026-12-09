@@ -51,7 +51,8 @@ Two upstream behaviors (0.6.8) shape this:
 
 - The private port is new on each start and nobody outside sees it: players use entry points.
 - `--auto_shutdown` makes MultiServer exit after that long without activity. The runner
-  sees the exit and marks the room sleeping. Opening the room page wakes it.
+  sees the exit and marks the room sleeping. Opening the room page does not wake it: anyone
+  who may enter presses Start room (`POST /rooms/{id}/wake`), which starts it in the background.
 - Progress lives in the `.apsave`, so sleep and restarts lose nothing.
 - The runner keeps MultiServer's stdin open: that is its console, so the owner console writes
   server commands there directly and shows the end of `server.log`. Python runs with `-u`:
@@ -87,7 +88,7 @@ Connects to its room like a tracker client:
   `_read_client_status_*`) and feeds the room page's dots.
 - The room page follows `/rooms/{id}/live`, a server-sent event stream: `feed` events carry new
   activity lines (their `id` is the last event's, so a reconnect resumes), `status` events who is
-  online and whether the room runs. `internal/services/live` wakes each stream when its room
+  online and the room's state (asleep, starting, running) with its connect box rendered. `internal/services/live` wakes each stream when its room
   logs an event, someone's presence changes, or the room starts or stops. Module boxes are not
   in the stream: the page fetches each again from `/rooms/{id}/panels/{module}` every 15 s.
 - Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,

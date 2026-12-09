@@ -484,6 +484,10 @@ body:has(.tracker-page) .topbar-inner {
 	margin: 0.25rem 0 0;
 }
 
+.connect .wake {
+	margin: 0.5rem 0 0.75rem;
+}
+
 .sidebar-actions {
 	display: flex;
 	flex-wrap: wrap;

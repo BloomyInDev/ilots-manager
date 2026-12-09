@@ -18,10 +18,7 @@ type RoomView struct {
 	Room    models.Room
 	Slots   []models.Slot
 	Files   []rooms.File
-	Addresses []entrypoints.Address
-	Running bool
-	// WakeError is why the server could not be started, shown instead of the connect box.
-	WakeError string
+	Connect ConnectView
 	// Manager is the owner or an admin.
 	Manager bool
 	States    map[int]observer.State
@@ -181,6 +178,44 @@ templ RoomLocked(room models.Room, wrong bool) {
 	}
 }
 
+// ConnectView is the sidebar box telling players how to reach the room, or letting them start it.
+type ConnectView struct {
+	RoomID     string
+	State      rooms.State
+	WakeFailed bool
+	Addresses  []entrypoints.Address
+	Password   bool
+}
+
+templ Connect(v ConnectView) {
+	switch v.State {
+		case rooms.Running:
+			if len(v.Addresses) == 0 {
+				<p class="alert" role="alert">Every game address is taken by another room: try again once one sleeps.</p>
+			} else {
+				<p class="hint">Connect to</p>
+				@addressList(v.Addresses)
+			}
+		case rooms.Starting:
+			<p class="hint" role="status">Starting the server…</p>
+		default:
+			if v.WakeFailed {
+				<p class="alert" role="alert">The server could not start: check the server log on the host.</p>
+			}
+			<p class="hint">The room is asleep. Start it to get its address.</p>
+			<form class="wake" method="post" action={ templ.SafeURL("/rooms/" + v.RoomID + "/wake") }>
+				<button class="btn" type="submit">Start room</button>
+			</form>
+	}
+	if v.Password {
+		<p class="hint">Your client asks for the room password: the same one as this page.</p>
+	}
+}
+
+templ roomStateTag(state rooms.State) {
+	<span class={ "status", templ.KV("running", state == rooms.Running) }>{ string(state) }</span>
+}
+
 templ RoomPage(v RoomView) {
 	@Layout(v.Room.Name) {
 		{{ perSlot, other := splitFiles(v.Files) }}
@@ -190,7 +225,7 @@ templ RoomPage(v RoomView) {
 			}
 			<h1>
 				{ v.Room.Name }
-				@statusTag(v.Running)
+				@roomStateTag(v.Connect.State)
 			</h1>
 			<p class="muted">Archipelago { v.Room.APVersion } · seed { v.Room.SeedName }</p>
 		</div>
@@ -200,19 +235,9 @@ templ RoomPage(v RoomView) {
 					@island(v.Slots, v.States)
 				</div>
 				<section class="panel">
-					if v.WakeError != "" {
-						<p class="alert" role="alert">The server could not start: { v.WakeError }</p>
-					} else {
-						if len(v.Addresses) == 0 {
-							<p class="alert" role="alert">Every game address is taken by another room: try again once one sleeps.</p>
-						} else {
-							<p class="hint">Connect to</p>
-							@addressList(v.Addresses)
-						}
-						if v.Room.Password != "" {
-							<p class="hint">Your client asks for the room password: the same one as this page.</p>
-						}
-					}
+					<div class="connect">
+						@Connect(v.Connect)
+					</div>
 					<div class="sidebar-actions">
 						<a class="btn btn-quiet" href={ templ.SafeURL("/rooms/" + v.Room.ID + "/tracker") }>Multiworld tracker</a>
 						if v.Manager {

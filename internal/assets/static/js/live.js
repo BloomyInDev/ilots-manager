@@ -38,8 +38,23 @@
 		});
 		var tag = document.querySelector(".room-head .status");
 		if (tag) {
-			tag.classList.toggle("running", data.running);
-			tag.textContent = data.running ? "running" : "asleep";
+			tag.classList.toggle("running", data.state === "running");
+			tag.textContent = data.state;
 		}
+		var connect = document.querySelector(".connect");
+		if (connect) connect.innerHTML = data.connect;
+	});
+
+	// The stream shows the start's progress, so the form needs no page load.
+	document.addEventListener("submit", function (e) {
+		var form = e.target.closest("form.wake");
+		if (!form) return;
+		e.preventDefault();
+		form.querySelector("button").disabled = true;
+		fetch(form.action, { method: "POST", headers: { Accept: "text/plain" } }).then(function (res) {
+			if (!res.ok) form.submit();
+		}, function () {
+			form.submit();
+		});
 	});
 })();

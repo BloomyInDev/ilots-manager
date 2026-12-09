@@ -82,8 +82,17 @@ func (h *Handlers) sendLive(w http.ResponseWriter, r *http.Request, room models.
 			return err
 		}
 	}
+	connect, err := h.connectView(room)
+	if err != nil {
+		return err
+	}
+	var html bytes.Buffer
+	if err := templates.Connect(connect).Render(r.Context(), &html); err != nil {
+		return err
+	}
 	status, _ := json.Marshal(map[string]any{
-		"running": h.Rooms.Running(room.ID),
+		"state":   connect.State,
+		"connect": html.String(),
 		"players": h.Rooms.PlayerStates(room.ID),
 	})
 	if bytes.Equal(status, *lastStatus) {

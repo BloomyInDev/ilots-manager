@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bloomyindev/ilots-manager/internal/db"
@@ -45,7 +47,22 @@ type Service struct {
 	Observer    *observer.Observer
 	Entrypoints *entrypoints.Service
 	Dir         string
+	// Changed runs when a room's State or addresses change.
+	Changed func(id string)
+
+	mu       sync.Mutex
+	starting map[string]bool
+	failed   map[string]bool
 }
+
+// State is how far a room's server is from taking players.
+type State string
+
+const (
+	Asleep   State = "asleep"
+	Starting State = "starting"
+	Running  State = "running"
+)
 
 // File is a download players need, such as a patch, read from inside the uploaded zip.
 type File struct {
@@ -134,6 +151,64 @@ func (s *Service) OwnedBy(userID int64) ([]models.Room, error) { return s.DB.Roo
 
 func (s *Service) Running(id string) bool { return s.Runner.Running(id) }
 
+func (s *Service) State(id string) State {
+	s.mu.Lock()
+	starting := s.starting[id]
+	s.mu.Unlock()
+	switch {
+	case starting:
+		return Starting
+	case s.Runner.Ready(id):
+		return Running
+	case s.Runner.Running(id):
+		return Starting
+	}
+	return Asleep
+}
+
+// WakeFailed is true when the last WakeAsync of the room failed.
+func (s *Service) WakeFailed(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failed[id]
+}
+
+// WakeAsync starts a sleeping room in the background; State and Changed follow its progress.
+func (s *Service) WakeAsync(room models.Room) {
+	s.mu.Lock()
+	if s.starting[room.ID] || s.Runner.Ready(room.ID) {
+		s.mu.Unlock()
+		return
+	}
+	if s.starting == nil {
+		s.starting, s.failed = map[string]bool{}, map[string]bool{}
+	}
+	s.starting[room.ID] = true
+	delete(s.failed, room.ID)
+	s.mu.Unlock()
+	s.changed(room.ID)
+
+	go func() {
+		_, err := s.Wake(context.Background(), room)
+		if err != nil {
+			slog.Error("wake room", "room", room.ID, "err", err)
+		}
+		s.mu.Lock()
+		delete(s.starting, room.ID)
+		if err != nil {
+			s.failed[room.ID] = true
+		}
+		s.mu.Unlock()
+		s.changed(room.ID)
+	}()
+}
+
+func (s *Service) changed(id string) {
+	if s.Changed != nil {
+		s.Changed(id)
+	}
+}
+
 // Wake starts the room if needed and returns its private port, the one the proxy relays to.
 func (s *Service) Wake(ctx context.Context, room models.Room) (int, error) {
 	seed, err := s.seedPath(room.ID)
@@ -148,6 +223,8 @@ func (s *Service) Wake(ctx context.Context, room models.Room) (int, error) {
 	if err := s.Entrypoints.Acquire(room.ID); err != nil {
 		return 0, err
 	}
+	// The page shows addresses once running; pool ones only exist from here.
+	s.changed(room.ID)
 	slots, err := s.DB.Slots(room.ID)
 	if err != nil || len(slots) == 0 {
 		return port, err

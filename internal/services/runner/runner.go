@@ -70,6 +70,14 @@ func (r *Runner) Running(id string) bool {
 	return ok
 }
 
+// Ready is true once the room's server accepts connections.
+func (r *Runner) Ready(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.procs[id]
+	return ok && p.ready.Load()
+}
+
 // Awake lists the rooms whose server runs.
 func (r *Runner) Awake() []string {
 	r.mu.Lock()
