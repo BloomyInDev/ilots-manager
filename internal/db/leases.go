@@ -12,6 +12,8 @@ type Lease struct {
 	Slot       string `db:"slot"`
 	RoomID     string `db:"room_id"`
 	Active     bool   `db:"active"`
+	// LastUsed is Unix seconds; only Leases fills it.
+	LastUsed int64 `db:"last_used"`
 }
 
 // AcquireLease gives the room an address of the entry point, in this order: the one it held
@@ -140,5 +142,13 @@ func (db *DB) ActiveLeases(roomID string) ([]Lease, error) {
 	var ls []Lease
 	err := db.read.Select(&ls, `SELECT entrypoint, slot, room_id, active FROM leases WHERE room_id = ? AND active = 1
 		ORDER BY entrypoint`, roomID)
+	return ls, err
+}
+
+// Leases lists every slot of the entry point some room holds or held last.
+func (db *DB) Leases(entrypoint string) ([]Lease, error) {
+	var ls []Lease
+	err := db.read.Select(&ls, `SELECT entrypoint, slot, room_id, active, last_used FROM leases WHERE entrypoint = ?`,
+		entrypoint)
 	return ls, err
 }

@@ -58,6 +58,9 @@ func TestLeases(t *testing.T) {
 	if ls, _ := database.ActiveLeases("b"); len(ls) != 1 || ls[0].Slot != "40001" {
 		t.Errorf("b's leases = %+v", ls)
 	}
+	if ls, err := database.Leases("vps"); err != nil || len(ls) != 2 || ls[0].LastUsed == 0 {
+		t.Errorf("vps leases = %+v, %v", ls, err)
+	}
 
 	// The pool shrinks to one slot: the lease on the removed slot goes.
 	if err := database.PruneLeases("vps", []string{"40000"}); err != nil {
