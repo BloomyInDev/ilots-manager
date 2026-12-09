@@ -166,6 +166,8 @@ func (s *Service) State(id string) State {
 	return Asleep
 }
 
+func (s *Service) Ready(id string) bool { return s.State(id) == Running }
+
 // WakeFailed is true when the last WakeAsync of the room failed.
 func (s *Service) WakeFailed(id string) bool {
 	s.mu.Lock()

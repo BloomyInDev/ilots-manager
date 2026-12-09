@@ -48,6 +48,12 @@ func (f *fakeRooms) Wake(ctx context.Context, room models.Room) (int, error) {
 	return port, f.eps.Acquire(room.ID)
 }
 
+func (f *fakeRooms) WakeAsync(room models.Room) {
+	go func() { _, _ = f.Wake(context.Background(), room) }()
+}
+
+func (f *fakeRooms) Ready(id string) bool { return f.run.Ready(id) }
+
 func freePort(t *testing.T) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -128,6 +134,14 @@ func TestProxy(t *testing.T) {
 	if err := connect(poolAddr, ""); err == nil {
 		t.Error("pool port reached a room before any lease")
 	}
+
+	// The domain turns a client away from a sleeping room, starting it meanwhile.
+	turnedAway(t, domainAddr, "abcd2345.ap.test:443")
+	for deadline := time.Now().Add(30 * time.Second); !run.Ready(room.ID); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("turning a client away did not start the room")
+		}
+	}
 	if err := connect(domainAddr, "abcd2345.ap.test:443"); err != nil {
 		t.Fatalf("domain: %v", err)
 	}
@@ -178,5 +192,23 @@ func TestProxy(t *testing.T) {
 	resp.Body.Close()
 	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || loc != "https://ilots.test/rooms/abcd2345" {
 		t.Errorf("browser: %d %s", resp.StatusCode, loc)
+	}
+}
+
+func turnedAway(t *testing.T, addr, host string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws://"+addr, &websocket.DialOptions{Host: host})
+	if err != nil {
+		t.Fatalf("turned away: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	_, msg, err := c.Read(ctx)
+	if err != nil || !strings.Contains(string(msg), "PrintJSON") || !strings.Contains(string(msg), "starting") {
+		t.Fatalf("turned away: message %q, err %v", msg, err)
+	}
+	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		t.Errorf("turned away: closed with %v, want a normal close", err)
 	}
 }

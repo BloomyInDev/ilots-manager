@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/bloomyindev/ilots-manager/internal/config"
 	"github.com/bloomyindev/ilots-manager/internal/db"
 	"github.com/bloomyindev/ilots-manager/internal/models"
@@ -22,6 +24,8 @@ import (
 type Rooms interface {
 	Room(id string) (models.Room, []models.Slot, error)
 	Wake(ctx context.Context, room models.Room) (int, error)
+	WakeAsync(room models.Room)
+	Ready(id string) bool
 }
 
 type Proxy struct {
@@ -86,7 +90,7 @@ func (p *Proxy) handlers(e config.Entrypoint) map[string]http.Handler {
 	case config.Domain:
 		out[e.Listen] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, ok := entrypoints.RoomForHost(e, r.Host)
-			p.serve(w, r, id, ok && p.allows(e.Name, id), nil)
+			p.serve(w, r, id, ok && p.allows(e.Name, id), nil, true)
 		})
 	case config.PortPool:
 		for _, port := range e.Ports {
@@ -114,7 +118,7 @@ func (p *Proxy) slotHandler(entrypoint, slot string) http.Handler {
 			again, ok, err := p.Entrypoints.RoomForSlot(entrypoint, slot)
 			return err == nil && ok && again == id
 		}
-		p.serve(w, r, id, ok && p.allows(entrypoint, id), stillHeld)
+		p.serve(w, r, id, ok && p.allows(entrypoint, id), stillHeld, false)
 	})
 }
 
@@ -127,7 +131,9 @@ func (p *Proxy) allows(entrypoint, roomID string) bool {
 	return on
 }
 
-func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, id string, ok bool, stillHeld func() bool) {
+// serve relays a game client to the room. With turnAway, a client reaching a room that isn't ready
+// is told it is starting and disconnected, rather than held until the room accepts connections.
+func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, id string, ok bool, stillHeld func() bool, turnAway bool) {
 	if !ok {
 		http.Error(w, "no room at this address", http.StatusNotFound)
 		return
@@ -147,6 +153,12 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, id string, ok bool
 		return
 	}
 
+	if turnAway && !p.Rooms.Ready(room.ID) {
+		p.Rooms.WakeAsync(room)
+		turnAwayStarting(w, r)
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), p.WakeTimeout)
 	port, err := p.Rooms.Wake(ctx, room)
 	cancel()
@@ -160,4 +172,22 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, id string, ok bool
 		return
 	}
 	p.relay(w, r, room.ID, port)
+}
+
+// startingMessage is what Archipelago clients print: they show PrintJSON text but not a close reason.
+const startingMessage = `[{"cmd":"PrintJSON","data":[{"text":"The room was asleep and is starting now: connect again in a few seconds."}]}]`
+
+func turnAwayStarting(w http.ResponseWriter, r *http.Request) {
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer func() { _ = c.CloseNow() }()
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := c.Write(ctx, websocket.MessageText, []byte(startingMessage)); err != nil {
+		return
+	}
+	// Not 1013: CommonClient shows an error box for any close but a normal one.
+	_ = c.Close(websocket.StatusNormalClosure, "room starting")
 }

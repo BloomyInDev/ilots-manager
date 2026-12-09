@@ -91,8 +91,8 @@ func TestRelayBounces(t *testing.T) {
 		ReadyTimeout: 30 * time.Second}
 	t.Cleanup(func() { run.StopAll(10 * time.Second) })
 	g, rec := &groups{}, &records{}
-	p := &Proxy{Rooms: &fakeRooms{room: room, run: run, eps: eps, seed: seed}, Entrypoints: eps,
-		WakeTimeout: 30 * time.Second, Bounces: g, Record: rec.record}
+	rooms := &fakeRooms{room: room, run: run, eps: eps, seed: seed}
+	p := &Proxy{Rooms: rooms, Entrypoints: eps, WakeTimeout: 30 * time.Second, Bounces: g, Record: rec.record}
 	if err := p.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +100,10 @@ func TestRelayBounces(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	// The domain turns players away from a sleeping room.
+	if _, err := rooms.Wake(ctx, room); err != nil {
+		t.Fatal(err)
+	}
 	// player connects through the proxy with DeathLink on and waits until the server lets them in.
 	player := func(name string) *gameClient {
 		c, _, err := websocket.Dial(ctx, "ws://127.0.0.1:"+strconv.Itoa(port), &websocket.DialOptions{Host: room.ID + ".ap.test"})

@@ -197,6 +197,9 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
   so the same address usually comes back. `permanent` keeps it while the room exists.
 - A connection to a slot wakes the room that holds it or held it last, so a sleeping room is
   reachable from its old address. A browser opening a game address is sent to the room page.
+- A `domain` client reaching a room that isn't ready gets a PrintJSON "starting, connect again"
+  and a normal close while the room starts. Pool slots hold the client until the room is up instead:
+  a slot can change rooms, so its client must not be told to come back to it.
 - `tls: true` on any entry point shows its addresses as `wss://…`, for a proxy in front that
   terminates TLS. Without a scheme the Archipelago client connects with `ws://`, and it falls back
   to `wss://` only on a reply it can't parse, not on the HTTP error a TLS proxy sends to plain HTTP.
