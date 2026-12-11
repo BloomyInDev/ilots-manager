@@ -61,10 +61,10 @@ type Hint struct {
 // State is what the hint helper needs, as the room last reported it.
 type State struct {
 	Points int
-	// HintCost is a percentage of the slot's locations; CheckPoints is what one check earns.
-	HintCost, CheckPoints int
-	Locations             int
-	Checked               map[int64]bool
+	// HintCost is a percentage of the slot's locations.
+	HintCost  int
+	Locations int
+	Checked   map[int64]bool
 	// Found counts each item received from a location, starting items left out.
 	Found map[int64]int
 	Hints []Hint
@@ -138,21 +138,20 @@ func newID() string {
 }
 
 type packet struct {
-	Cmd         string                     `json:"cmd"`
-	Type        string                     `json:"type"`
-	Errors      []string                   `json:"errors"`
-	Team        int                        `json:"team"`
-	Slot        int                        `json:"slot"`
-	HintCost    *int                       `json:"hint_cost"`
-	CheckPoints *int                       `json:"location_check_points"`
-	HintPoints  *int                       `json:"hint_points"`
-	Missing     []int64                    `json:"missing_locations"`
-	Checked     []int64                    `json:"checked_locations"`
-	Index       int                        `json:"index"`
-	Items       []networkItem              `json:"items"`
-	Key         string                     `json:"key"`
-	Value       json.RawMessage            `json:"value"`
-	Keys        map[string]json.RawMessage `json:"keys"`
+	Cmd        string                     `json:"cmd"`
+	Type       string                     `json:"type"`
+	Errors     []string                   `json:"errors"`
+	Team       int                        `json:"team"`
+	Slot       int                        `json:"slot"`
+	HintCost   *int                       `json:"hint_cost"`
+	HintPoints *int                       `json:"hint_points"`
+	Missing    []int64                    `json:"missing_locations"`
+	Checked    []int64                    `json:"checked_locations"`
+	Index      int                        `json:"index"`
+	Items      []networkItem              `json:"items"`
+	Key        string                     `json:"key"`
+	Value      json.RawMessage            `json:"value"`
+	Keys       map[string]json.RawMessage `json:"keys"`
 }
 
 type networkItem struct {
@@ -244,9 +243,6 @@ func (sess *Session) apply(p packet, raw json.RawMessage) {
 	case "RoomInfo":
 		if p.HintCost != nil {
 			st.HintCost = *p.HintCost
-		}
-		if p.CheckPoints != nil {
-			st.CheckPoints = *p.CheckPoints
 		}
 	case "Connected":
 		if p.HintPoints != nil {

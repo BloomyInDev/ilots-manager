@@ -72,22 +72,7 @@ templ ClientHints(v webclient.HintView) {
 			<p class="hint-points">Hints are free in this room.</p>
 		} else {
 			<p class="hint-points"><strong>{ strconv.Itoa(v.Points) }</strong> / { strconv.Itoa(v.Cost) } points</p>
-			<p class="hint">
-				if v.Afford > 0 {
-					Enough for { plural(v.Afford, "hint", "hints") }.
-				}
-				if v.ChecksToNext == 0 {
-					Checks earn no points in this room.
-				} else if v.ChecksToNext > v.Unchecked {
-					Not enough locations left to earn another.
-				} else if v.Afford > 0 {
-					The next one takes { plural(v.ChecksToNext, "more check", "more checks") }.
-				} else {
-					{ plural(v.ChecksToNext, "more check", "more checks") } to afford one.
-				}
-			</p>
 		}
-		<p class="hint">Pick what to ask about, then send.</p>
 	</div>
 	<div class="client-picks">
 		<h3>Items <span class="muted">{ strconv.Itoa(len(v.Items)) }</span></h3>

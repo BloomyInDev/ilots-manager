@@ -123,7 +123,7 @@ func TestSessionHints(t *testing.T) {
 	go c.follow(sess)
 
 	eventually(t, "the first state", func() bool { return c.current().Locations == 25 })
-	if st := c.current(); st.Cost() == 0 || st.CheckPoints == 0 {
+	if st := c.current(); st.Cost() == 0 {
 		t.Fatalf("state = %+v", st)
 	}
 	if got, ok := svc.Get(sess.ID, target.RoomID, 1); !ok || got != sess {
@@ -139,7 +139,7 @@ func TestSessionHints(t *testing.T) {
 	if err := wsjson.Write(ctx, alice, []any{map[string]any{"cmd": "LocationChecks", "locations": missing[:5]}}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the points", func() bool { return c.current().Points == 5*c.current().CheckPoints })
+	eventually(t, "the points", func() bool { return c.current().Points > 0 })
 	if len(c.current().Checked) != 5 {
 		t.Errorf("checked = %v", c.current().Checked)
 	}
@@ -222,7 +222,7 @@ func TestView(t *testing.T) {
 		},
 		Locations: []tracker.CatalogLocation{{ID: 100, Name: "Chest"}, {ID: 101, Name: "Shelf"}},
 	}
-	st := State{Points: 7, HintCost: 10, CheckPoints: 2, Locations: 40,
+	st := State{Points: 7, HintCost: 10, Locations: 40,
 		Checked: map[int64]bool{101: true}, Found: map[int64]int{10: 1, 12: 1},
 		Hints: []Hint{
 			{Receiving: 1, Finding: 2, Item: 10, Location: 200},
@@ -230,8 +230,8 @@ func TestView(t *testing.T) {
 			{Receiving: 1, Finding: 2, Item: 11, Location: 200, Found: true},
 		}}
 	v := View(c, st, fakeNames{}, 1)
-	// A hint costs 4 of the 40 locations: 7 points pay for one, the second needs 1 more point, so 1 check.
-	if v.Cost != 4 || v.Afford != 1 || v.ChecksToNext != 1 || v.Unchecked != 39 {
+	// A hint costs 10% of the 40 locations.
+	if v.Cost != 4 || v.Points != 7 {
 		t.Errorf("view = %+v", v)
 	}
 	if len(v.Items) != 2 || v.Items[0].Name != "Sword" || v.Items[0].Left != 1 ||

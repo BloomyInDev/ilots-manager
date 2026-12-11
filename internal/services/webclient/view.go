@@ -14,16 +14,12 @@ type Names interface {
 	Location(slot int, id int64) string
 }
 
-// HintView is the hint helper: what the player can afford and what is still worth a hint.
+// HintView is the hint helper: the player's points against a hint's cost, and what is still
+// worth a hint.
 type HintView struct {
 	Points, Cost int
-	// Afford is how many hints the points pay for now; ChecksToNext is how many more checks the
-	// one after those needs, 0 when checks earn nothing.
-	Afford, ChecksToNext int
-	// Unchecked is how many locations the player has left to check.
-	Unchecked int
-	Items     []PickItem
-	Locations []PickLocation
+	Items        []PickItem
+	Locations    []PickLocation
 }
 
 // PickItem is an item with copies still to find; Hinted says where the hinted ones are.
@@ -40,14 +36,7 @@ type PickLocation struct {
 }
 
 func View(c tracker.Catalog, st State, n Names, slot int) HintView {
-	v := HintView{Points: st.Points, Cost: st.Cost(), Unchecked: st.Locations - len(st.Checked)}
-	if v.Cost > 0 {
-		v.Afford = max(st.Points, 0) / v.Cost
-		if st.CheckPoints > 0 {
-			need := (v.Afford+1)*v.Cost - st.Points
-			v.ChecksToNext = (need + st.CheckPoints - 1) / st.CheckPoints
-		}
-	}
+	v := HintView{Points: st.Points, Cost: st.Cost()}
 
 	itemHints, locationHints := map[int64][]string{}, map[int64][]string{}
 	for _, h := range st.Hints {

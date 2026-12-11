@@ -203,7 +203,7 @@ stream and posts lines, so no protocol code runs in JS.
 - `.../say` takes `session` and `text`. The room's module commands and `!help` are answered there,
   as the proxy does, and never reach MultiServer; anything else is a `Say`.
 - The helper's numbers come live from the connection: `hint_points` (`Connected`, `RoomUpdate`),
-  `hint_cost` and `location_check_points` (`RoomInfo`), the hint list from `_read_hints_<team>_<slot>`
+  `hint_cost` (`RoomInfo`), the hint list from `_read_hints_<team>_<slot>`
   (`Get` then `SetNotify`). The cost is MultiServer's `get_hint_cost`: `hint_cost`% of the slot's
   locations, at least 1.
 - Its lists are the multidata's (`tracker.Catalog`): items placed for the slot, minus the copies
