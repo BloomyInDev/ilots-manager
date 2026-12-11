@@ -407,3 +407,61 @@ func ItemClass(flags int) string {
 	}
 	return "item"
 }
+
+// Catalog is what one player can ask a hint for: the items the seed placed for them and the
+// locations of their world.
+type Catalog struct {
+	Items     []CatalogItem
+	Locations []CatalogLocation
+}
+
+type CatalogItem struct {
+	ID     int64
+	Name   string
+	Class  string
+	Copies int
+}
+
+type CatalogLocation struct {
+	ID   int64
+	Name string
+}
+
+// Catalog leaves out starting items: there is no location to hint for them.
+func (s *Service) Catalog(ctx context.Context, id string, slot int) (Catalog, error) {
+	r := s.entry(id)
+	r.mu.Lock()
+	err := s.loadData(ctx, r, id)
+	d := r.data
+	r.mu.Unlock()
+	if err != nil {
+		return Catalog{}, err
+	}
+	sl, ok := d.slots[slot]
+	if !ok || sl.Type != "player" {
+		return Catalog{}, ErrNoSuchPlayer
+	}
+	copies := map[int64]int{}
+	for _, locs := range d.md.Locations {
+		for _, pl := range locs {
+			if pl.Receiver == slot {
+				copies[pl.Item]++
+			}
+		}
+	}
+	var c Catalog
+	for item, n := range copies {
+		c.Items = append(c.Items, CatalogItem{ID: item, Name: d.itemName(slot, item),
+			Class: ItemClass(d.placedFlags[slot][item]), Copies: n})
+	}
+	slices.SortFunc(c.Items, func(a, b CatalogItem) int { return cmp.Compare(a.Name, b.Name) })
+	for locKey := range d.md.Locations[strconv.Itoa(slot)] {
+		loc, err := strconv.ParseInt(locKey, 10, 64)
+		if err != nil {
+			continue
+		}
+		c.Locations = append(c.Locations, CatalogLocation{ID: loc, Name: d.locationName(slot, loc)})
+	}
+	slices.SortFunc(c.Locations, func(a, b CatalogLocation) int { return cmp.Compare(a.Name, b.Name) })
+	return c, nil
+}
