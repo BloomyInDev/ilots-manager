@@ -286,6 +286,9 @@ templ RoomPage(v RoomView) {
 												</button>
 											</form>
 											<a class="btn btn-quiet btn-sm" href={ trackerURL(v.Room.ID, s.Slot) }>Tracker</a>
+											if s.Type == "player" {
+												<a class="btn btn-quiet btn-sm" href={ templ.SafeURL(clientURL(v.Room.ID, s.Slot)) }>Client</a>
+											}
 										</td>
 									</tr>
 								}
