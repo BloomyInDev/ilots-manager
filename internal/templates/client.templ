@@ -17,7 +17,7 @@ templ ClientPage(room models.Room, slot models.Slot) {
 		<div class="room-head">
 			@roomCrumbs(room)
 			<h1>{ slot.Name }</h1>
-			<p class="muted">{ slot.Game } · text client</p>
+			<p class="muted">{ slot.Game }</p>
 		</div>
 		<div class="client-layout" data-stream={ clientURL(room.ID, slot.Slot) + "/stream" }>
 			<section class="panel client-main">
@@ -33,19 +33,13 @@ templ ClientPage(room models.Room, slot models.Slot) {
 			</section>
 			<section class="panel client-hints">
 				<h2>Hints</h2>
-				<div class="client-hints-body">
-					<p class="muted">Shows up once in the room.</p>
-				</div>
+				<div class="client-hints-body"></div>
 				<input class="pick-search" type="search" placeholder="Search items and locations" aria-label="Search items and locations"/>
 				<div class="client-picks"></div>
 			</section>
 		</div>
 		<script src="/static/js/client.js" defer></script>
 	}
-}
-
-templ ClientJoined(name string) {
-	<p class="hint">In the room as { name }: what you send goes to its chat.</p>
 }
 
 templ ClientLost() {
@@ -71,11 +65,11 @@ templ ClientHints(v webclient.HintView) {
 		if v.Cost == 0 {
 			<p class="hint-points">Hints are free in this room.</p>
 		} else {
-			<p class="hint-points"><strong>{ strconv.Itoa(v.Points) }</strong> / { strconv.Itoa(v.Cost) } points</p>
+			<p class="hint-points"><strong>{ strconv.Itoa(v.Points) }</strong> points <span class="muted">· { strconv.Itoa(v.Cost) } points per hint</span></p>
 		}
 	</div>
 	<div class="client-picks">
-		<h3>Items <span class="muted">{ strconv.Itoa(len(v.Items)) }</span></h3>
+		<h3>Items</h3>
 		<ul class="pick-list" data-command="!hint">
 			for _, it := range v.Items {
 				<li>
@@ -91,7 +85,7 @@ templ ClientHints(v webclient.HintView) {
 				</li>
 			}
 		</ul>
-		<h3>Locations <span class="muted">{ strconv.Itoa(len(v.Locations)) }</span></h3>
+		<h3>Locations</h3>
 		<ul class="pick-list" data-command="!hint_location">
 			for _, loc := range v.Locations {
 				<li>

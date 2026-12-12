@@ -104,7 +104,7 @@ func (h *Handlers) clientStream(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				slog.Info("web client could not join", "room", room.ID, "slot", slot.Slot, "err", err)
 			} else {
-				s.send("status", templates.ClientJoined(slot.Name), sess.ID)
+				s.send("status", templ.NopComponent, sess.ID)
 				h.followClient(s, sess, room.ID, slot.Slot, catalog, names)
 				sess.Close()
 			}
