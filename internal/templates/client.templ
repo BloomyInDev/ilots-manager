@@ -1,0 +1,102 @@
+package templates
+
+import (
+	"strconv"
+
+	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
+	"github.com/bloomyindev/ilots-manager/internal/services/webclient"
+)
+
+func clientURL(roomID string, slot int) string {
+	return "/rooms/" + roomID + "/client/" + strconv.Itoa(slot)
+}
+
+templ ClientPage(room models.Room, slot models.Slot) {
+	@Layout(slot.Name + " · " + room.Name) {
+		<div class="room-head">
+			@roomCrumbs(room)
+			<h1>{ slot.Name }</h1>
+			<p class="muted">{ slot.Game }</p>
+		</div>
+		<div class="client-layout" data-stream={ clientURL(room.ID, slot.Slot) + "/stream" }>
+			<section class="panel client-main">
+				<div class="client-status" role="status">
+					<p class="hint">Joining the room…</p>
+				</div>
+				<ol class="feed client-log"></ol>
+				<form class="client-form" method="post" action={ templ.SafeURL(clientURL(room.ID, slot.Slot) + "/say") }>
+					<input type="hidden" name="session"/>
+					<input type="text" name="text" aria-label="Message" placeholder="Chat, or a command such as !hint" autocomplete="off" required disabled/>
+					<button class="btn" type="submit" disabled>Send</button>
+				</form>
+			</section>
+			<section class="panel client-hints">
+				<h2>Hints</h2>
+				<div class="client-hints-body"></div>
+				<input class="pick-search" type="search" placeholder="Search items and locations" aria-label="Search items and locations"/>
+				<div class="client-picks"></div>
+			</section>
+		</div>
+		<script src="/static/js/client.js" defer></script>
+	}
+}
+
+templ ClientLost() {
+	<p class="hint">Not in the room: joining again in a few seconds.</p>
+}
+
+templ ClientOffline(v ConnectView) {
+	if v.State == rooms.Starting {
+		<p class="hint">Starting the server…</p>
+	} else {
+		if v.WakeFailed {
+			<p class="alert" role="alert">The server could not start: check the server log on the host.</p>
+		}
+		<form class="wake client-wake" method="post" action={ templ.SafeURL("/rooms/" + v.RoomID + "/wake") }>
+			<span class="hint">The room is asleep.</span>
+			<button class="btn btn-sm" type="submit">Start room</button>
+		</form>
+	}
+}
+
+templ ClientHints(v webclient.HintView) {
+	<div class="client-hints-body">
+		if v.Cost == 0 {
+			<p class="hint-points">Hints are free in this room.</p>
+		} else {
+			<p class="hint-points"><strong>{ strconv.Itoa(v.Points) }</strong> points <span class="muted">· { strconv.Itoa(v.Cost) } points per hint</span></p>
+		}
+	</div>
+	<div class="client-picks">
+		<h3>Items</h3>
+		<ul class="pick-list" data-command="!hint">
+			for _, it := range v.Items {
+				<li>
+					<button class="pick" type="button" data-name={ it.Name }>
+						<span class={ it.Class }>{ it.Name }</span>
+						if it.Copies > 1 {
+							<span class="muted">{ strconv.Itoa(it.Left) } left</span>
+						}
+						if it.Hinted != "" {
+							<span class="hinted" data-tip={ it.Hinted }>hinted</span>
+						}
+					</button>
+				</li>
+			}
+		</ul>
+		<h3>Locations</h3>
+		<ul class="pick-list" data-command="!hint_location">
+			for _, loc := range v.Locations {
+				<li>
+					<button class="pick" type="button" data-name={ loc.Name }>
+						<span>{ loc.Name }</span>
+						if loc.Hinted != "" {
+							<span class="hinted" data-tip={ loc.Hinted }>hinted</span>
+						}
+					</button>
+				</li>
+			}
+		</ul>
+	</div>
+}

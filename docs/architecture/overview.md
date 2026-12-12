@@ -27,6 +27,7 @@ browser ──HTTP──> ilots-manager (Go)
                     ├─ runner: starts/stops one MultiServer.py per room
                     ├─ observer: one websocket client per running room ──> event log
                     ├─ modules: WASM, fed from the event log
+                    ├─ webclient: one TextOnly connection per open text client tab
                     └─ proxy: entry points ──> the room's 127.0.0.1 port; deathlinks ──> event log
 game clients ──ws──> proxy ──ws──> MultiServer.py (one per room, private port)
 ```
@@ -185,6 +186,30 @@ ABI v1, JSON in, JSON out:
   their calls, failures and average call time since startup, and each one's last 20 failures.
 - Turning a module on clears its kv for the room and replays the room's whole event log to it
   with `replay: true`; actions returned during a replay are dropped.
+
+### Web client
+
+`/rooms/{id}/client/{slot}` is a text client in the browser, with a hint helper beside it. The
+server does the Archipelago side in `internal/services/webclient`; the browser only follows an SSE
+stream and posts lines, so no protocol code runs in JS.
+
+- The stream (`.../stream`) opens one session per tab: a direct connection to the room's private
+  port as the slot, tags `TextOnly`, empty `game`. It lives as long as the stream. A sleeping room
+  shows Start room; once it runs, the stream joins it, and joins again after a drop.
+- `items_handling` is 7 like CommonClient's text client: it only means this connection hears about
+  items too, so the game client loses nothing.
+- Events: `status` (in the room or not, plus the session id the page posts with), `lines` (each
+  PrintJSON, rendered like the activity feed), `hints` (the helper, rendered again on each change).
+- `.../say` takes `session` and `text`. The room's module commands and `!help` are answered there,
+  as the proxy does, and never reach MultiServer; anything else is a `Say`.
+- The helper's numbers come live from the connection: `hint_points` (`Connected`, `RoomUpdate`),
+  `hint_cost` (`RoomInfo`), the hint list from `_read_hints_<team>_<slot>`
+  (`Get` then `SetNotify`). The cost is MultiServer's `get_hint_cost`: `hint_cost`% of the slot's
+  locations, at least 1.
+- Its lists are the multidata's (`tracker.Catalog`): items placed for the slot, minus the copies
+  already received from a location, progression first; and the slot's unchecked locations. A pick
+  only fills the input with `!hint <name>` or `!hint_location <name>`: points are spent on Send.
+- Opening the client shows "<slot> viewing has joined" in the room, as any text client does.
 
 ### Accounts
 

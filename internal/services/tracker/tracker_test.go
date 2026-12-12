@@ -120,3 +120,24 @@ func TestStartingItemClass(t *testing.T) {
 		t.Errorf("item never placed: class %q", got)
 	}
 }
+
+func TestCatalog(t *testing.T) {
+	s, _ := testService(t)
+	c, err := s.Catalog(context.Background(), "room", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies := 0
+	for _, it := range c.Items {
+		copies += it.Copies
+		if it.Name == "" || it.Name[0] == 'U' || it.Copies == 0 {
+			t.Errorf("item %+v", it)
+		}
+	}
+	if len(c.Locations) != 25 || copies == 0 {
+		t.Errorf("%d locations, %d item copies", len(c.Locations), copies)
+	}
+	if _, err := s.Catalog(context.Background(), "room", 9); err != ErrNoSuchPlayer {
+		t.Errorf("slot 9: err = %v", err)
+	}
+}

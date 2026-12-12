@@ -30,6 +30,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
 	"github.com/bloomyindev/ilots-manager/internal/services/tracker"
+	"github.com/bloomyindev/ilots-manager/internal/services/webclient"
 )
 
 // serve runs until SIGINT/SIGTERM/SIGQUIT, then stops every room so each one saves.
@@ -183,6 +184,7 @@ func serve(cfg config.Config) error {
 		Feed:    feedSvc,
 		Modules: mods,
 		Live:    hub,
+		Client:  &webclient.Service{Commands: mods},
 		Metrics: metricsHandler(stats, cfg.Server.MetricsToken),
 		Auth:    authSvc,
 		Local:   local,
