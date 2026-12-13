@@ -44,6 +44,11 @@ func render(w http.ResponseWriter, r *http.Request, status int, c templ.Componen
 
 // fail logs the cause and shows a generic page: error text can carry paths and stderr.
 func fail(w http.ResponseWriter, r *http.Request, err error) {
+	// Not errors.Is(err, context.Canceled): a subprocess killed with its request says "signal: killed".
+	if r.Context().Err() != nil {
+		slog.Debug("request canceled", "method", r.Method, "path", r.URL.Path, "err", err)
+		return
+	}
 	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
