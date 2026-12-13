@@ -16,7 +16,7 @@ source and QEMU would take hours; a last job tags both digests as one multi-plat
 
 ## Image
 
-- Alpine, three stages: Go (binary, templ, modules), Python (venv, `_speedups` compiled), runtime.
+- Alpine, three stages: Go (binary, templ, modules; on Debian, TinyGo's arm64 binary needs glibc), Python (venv, `_speedups` compiled), runtime.
 - The venv installs every Archipelago requirements file, as `make archipelago` does, and the build
   runs the `ModuleUpdate` check, so a submodule bump that adds a dependency fails the build
   instead of a room start. Kivy builds from source (no musl wheels); MultiServer never imports it.

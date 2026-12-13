@@ -1,7 +1,8 @@
 # One image: the Go server plus the pinned Archipelago and its venv, which run the rooms.
 # Needs the submodule checked out first: make archipelago, or git submodule update --init.
 
-ARG GO_IMAGE=golang:1.27.4-alpine3.23
+# Debian: TinyGo's arm64 binary needs glibc.
+ARG GO_IMAGE=golang:1.27.4-trixie
 ARG PYTHON_IMAGE=python:3.13-alpine3.23
 
 FROM ${GO_IMAGE} AS go
