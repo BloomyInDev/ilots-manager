@@ -734,6 +734,24 @@ tr.hl td {
 	align-items: start;
 }
 
+/* max-content stops the box from being dragged past its last row, and keeps short tables short. */
+.table-scroll {
+	height: 28rem;
+	min-height: 5rem;
+	max-height: max-content;
+	overflow: auto;
+	resize: vertical;
+}
+
+/* Collapsed borders scroll away from a sticky cell, so its line is a shadow. */
+.table-scroll th {
+	position: sticky;
+	top: 0;
+	background: var(--surface);
+	border-bottom: 0;
+	box-shadow: inset 0 -1px var(--line);
+}
+
 th.center,
 td.center {
 	text-align: center;

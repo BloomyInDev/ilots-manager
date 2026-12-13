@@ -141,7 +141,7 @@ templ PlayerTrackerPage(room models.Room, p tracker.Player) {
 			<div class="tracker-grid">
 				<section class="panel">
 					<h2>Received items</h2>
-					<div class="table-wrap">
+					<div class="table-wrap table-scroll">
 						<table id="received-table">
 							<thead>
 								<tr><th>Item</th><th class="center">Amount</th><th class="center">Last order received</th></tr>
@@ -163,7 +163,7 @@ templ PlayerTrackerPage(room models.Room, p tracker.Player) {
 				</section>
 				<section class="panel">
 					<h2>Locations</h2>
-					<div class="table-wrap">
+					<div class="table-wrap table-scroll">
 						<table id="locations-table">
 							<thead>
 								<tr><th>Location</th><th class="center">Checked</th></tr>
