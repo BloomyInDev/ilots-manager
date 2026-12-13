@@ -32,21 +32,21 @@ type grid struct {
 	Bulk      int
 }
 
-func newGrid(st state, room sdk.Room, viewer sdk.Viewer) grid {
+func newGrid(t tally, room sdk.Room, viewer sdk.Viewer) grid {
 	received := map[int]bool{}
-	for _, to := range st.Sent {
+	for _, to := range t.Sent {
 		for slot := range to {
 			received[slot] = true
 		}
 	}
-	g := grid{Bulk: st.Bulk}
+	g := grid{Bulk: t.Bulk}
 	for _, s := range room.Slots {
 		if received[s.Slot] {
 			g.Receivers = append(g.Receivers, slot{s, slices.Contains(viewer.Slots, s.Slot)})
 		}
 	}
 	for _, s := range room.Slots {
-		to := st.Sent[s.Slot]
+		to := t.Sent[s.Slot]
 		if len(to) == 0 {
 			continue
 		}
@@ -79,8 +79,8 @@ func (g grid) tint(n int) string {
 	return fmt.Sprintf("t%d", (n*tints+g.Most-1)/g.Most)
 }
 
-// topHelpers names everyone tied for the most items sent.
-func (g grid) topHelpers() (names string, total, tied int) {
+// top names everyone tied for the most sent.
+func (g grid) top() (names string, total, tied int) {
 	ranked := g.ranking()
 	total = ranked[0].Total
 	var out []string
@@ -92,9 +92,21 @@ func (g grid) topHelpers() (names string, total, tied int) {
 	return strings.Join(out, ", "), total, len(out)
 }
 
-func items(n int) string {
+// count is "1 trap" or "3 traps".
+func count(n int, noun string) string {
 	if n == 1 {
-		return "1 item"
+		return "1 " + noun
 	}
-	return fmt.Sprintf("%d items", n)
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+func (g grid) notes(noun, excluded string) string {
+	notes := []string{excluded}
+	if g.links() {
+		notes = append(notes, fmt.Sprintf("Names in italics are item links: each %s reaches all the members, and counts once.", noun))
+	}
+	if g.Bulk > 0 {
+		notes = append(notes, count(g.Bulk, noun)+" sent by a release or a collect left out.")
+	}
+	return strings.Join(notes, " ")
 }

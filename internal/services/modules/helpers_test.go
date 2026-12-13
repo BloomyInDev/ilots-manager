@@ -37,9 +37,10 @@ func TestHelpers(t *testing.T) {
 	if err := h.Enable(ctx, room, "helpers"); err != nil {
 		t.Fatal(err)
 	}
-	page := func(slots ...int) string {
+	show := func(view string, slots ...int) string {
 		t.Helper()
-		_, resp, err := h.Route(ctx, room, "helpers", Request{Method: "GET", Path: "/", Viewer: Viewer{Slots: slots}})
+		_, resp, err := h.Route(ctx, room, "helpers", Request{Method: "GET", Path: "/",
+			Query: map[string][]string{"show": {view}}, Viewer: Viewer{Slots: slots}})
 		if err != nil || resp.Status != 200 {
 			t.Fatalf("page: %d, %v", resp.Status, err)
 		}
@@ -52,7 +53,7 @@ func TestHelpers(t *testing.T) {
 	slotEvent := func(typ string, slot int) {
 		h.Dispatch(ctx, room, addEvent(t, database, typ, fmt.Sprintf(`{"type":%q,"team":0,"slot":%d}`, typ, slot)))
 	}
-	if got := page(); !strings.Contains(got, "Nobody has sent anyone an item yet.") {
+	if got := show(""); !strings.Contains(got, "Nobody has sent anyone an item yet.") {
 		t.Errorf("empty page = %s", got)
 	}
 
@@ -65,18 +66,19 @@ func TestHelpers(t *testing.T) {
 	slotEvent("Release", 2)
 	send(2, 1, 1)
 	send(2, 3, 0)
+	send(2, 3, 4)
 	slotEvent("Collect", 1)
 	send(3, 1, 0)
 	send(3, 2, 0)
 
 	check := func(stage string) {
 		t.Helper()
-		got := page(1)
+		got := show("", 1)
 		for _, want := range []string{
 			`<tr class="mine"><th class="who" scope="row">Alice<span class="you">you</span></th>`,
 			`title="Alice to Bob: 2 items">2</td>`, `title="Alice to Links: 1 item">1</td>`,
 			`title="Bob to Alice: 1 item">1</td>`, `title="Carol to Bob: 1 item">1</td>`,
-			`Top helper: <strong>Alice</strong>, 3 items`, `3 items sent by a release or a collect`,
+			`Top helper: <strong>Alice</strong>, 3 items`, `counts once. 3 items sent by a release or a collect`,
 		} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: page lacks %s:\n%s", stage, want, got)
@@ -86,11 +88,21 @@ func TestHelpers(t *testing.T) {
 			t.Errorf("%s: a trap was counted, or a group sends:\n%s", stage, got)
 		}
 	}
+	checkTraps := func(stage string) {
+		t.Helper()
+		got := show("traps")
+		if !strings.Contains(got, `title="Alice to Carol: 1 trap">1</td>`) || !strings.Contains(got, "Top trapper: <strong>Alice</strong>, 1 trap") ||
+			!strings.Contains(got, "1 trap sent by a release") || strings.Contains(got, "to Bob") {
+			t.Errorf("%s: traps page = %s", stage, got)
+		}
+	}
 	check("live")
+	checkTraps("live")
 	if err := h.Enable(ctx, room, "helpers"); err != nil {
 		t.Fatal(err)
 	}
 	check("replayed")
+	checkTraps("replayed")
 
 	panels := h.Panels(ctx, room, Viewer{})
 	if len(panels) != 1 || !strings.Contains(panels[0].HTML, `href="/rooms/abc/m/helpers/"`) {

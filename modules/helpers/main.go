@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/extism/go-pdk"
 
@@ -13,17 +14,23 @@ import (
 // flagTrap is NetUtils.ItemClassification.trap as ItemSend carries it.
 const flagTrap = 4
 
-type state struct {
-	// Sent maps a sender slot to a receiver slot to how many items went between them.
+type tally struct {
+	// Sent maps a sender slot to a receiver slot to how many went between them.
 	Sent map[int]map[int]int `json:"sent"`
-	// Bulk counts the items a release or a collect sent, which are not in Sent.
-	Bulk      int          `json:"bulk"`
+	// Bulk counts those a release or a collect sent, which are not in Sent.
+	Bulk int `json:"bulk"`
+}
+
+type state struct {
+	Items     tally        `json:"items"`
+	Traps     tally        `json:"traps"`
 	Released  map[int]bool `json:"released"`
 	Collected map[int]bool `json:"collected"`
 }
 
 func load() state {
-	st := state{Sent: map[int]map[int]int{}, Released: map[int]bool{}, Collected: map[int]bool{}}
+	st := state{Items: tally{Sent: map[int]map[int]int{}}, Traps: tally{Sent: map[int]map[int]int{}},
+		Released: map[int]bool{}, Collected: map[int]bool{}}
 	if data := sdk.KVGet("state"); data != nil {
 		_ = json.Unmarshal(data, &st)
 	}
@@ -38,17 +45,21 @@ func save(st state) {
 // send tells a bulk send by what came before it: a release leaves its world nothing to check, and a
 // collect leaves nobody anything to find for the collector, so later sends can only be theirs.
 func (st *state) send(from, to, flags int) {
-	if from == to || flags&flagTrap != 0 {
+	if from == to {
 		return
+	}
+	t := &st.Items
+	if flags&flagTrap != 0 {
+		t = &st.Traps
 	}
 	if st.Released[from] || st.Collected[to] {
-		st.Bulk++
+		t.Bulk++
 		return
 	}
-	if st.Sent[from] == nil {
-		st.Sent[from] = map[int]int{}
+	if t.Sent[from] == nil {
+		t.Sent[from] = map[int]int{}
 	}
-	st.Sent[from][to]++
+	t.Sent[from][to]++
 }
 
 //go:wasmexport manifest
@@ -95,7 +106,7 @@ func panel() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	pdk.OutputString(render.HTML(helpersPanel(newGrid(load(), in.Room, in.Viewer), in.Room.Base)))
+	pdk.OutputString(render.HTML(helpersPanel(newGrid(load().Items, in.Room, in.Viewer), in.Room.Base)))
 	return 0
 }
 
@@ -110,8 +121,12 @@ func handleRoute() int32 {
 		_ = pdk.OutputJSON(sdk.Response{Status: 404, HTML: render.HTML(noSuchPage())})
 		return 0
 	}
-	_ = pdk.OutputJSON(sdk.Response{Status: 200,
-		HTML: render.HTML(helpersPage(newGrid(load(), in.Room, in.Viewer)))})
+	st := load()
+	page := itemsPage(newGrid(st.Items, in.Room, in.Viewer), in.Room.Base)
+	if slices.Contains(in.Query["show"], "traps") {
+		page = trapsPage(newGrid(st.Traps, in.Room, in.Viewer), in.Room.Base)
+	}
+	_ = pdk.OutputJSON(sdk.Response{Status: 200, HTML: render.HTML(page)})
 	return 0
 }
 

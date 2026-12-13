@@ -28,70 +28,101 @@ templ helpersPanel(g grid, base string) {
 				}
 			</tbody>
 		</table>
-		<p><a class="btn btn-quiet" href={ base + "/" }>See the full grid</a></p>
 	}
+	<p><a class="btn btn-quiet" href={ base + "/" }>See the full grid</a></p>
 }
 
-templ helpersPage(g grid) {
+templ itemsPage(g grid, base string) {
+	@style()
+	@views(base, false)
 	if len(g.Rows) == 0 {
 		<p class="muted">Nobody has sent anyone an item yet.</p>
 	} else {
-		@style()
-		<p class="muted intro">Each row is who found the items, each column who they were for.</p>
-		<div class="table-wrap helpers" tabindex="0" role="region" aria-label="Items sent between players">
-			<table>
-				<thead>
-					<tr>
-						<th class="who" scope="col">Sent by</th>
-						<th class="total" scope="col">Total</th>
-						for _, r := range g.Receivers {
-							<th scope="col" class={ "to", templ.KV("mine", r.Mine), templ.KV("link", r.link()) }><span>{ r.Name }</span></th>
+		<p class="muted">Each row is who found the items, each column who they were for.</p>
+		@gridTable(g, "item")
+		@top(g, "Top helper", "item")
+	}
+	<p class="muted">{ g.notes("item", "Traps have their own tab. Items players found for themselves don't count.") }</p>
+}
+
+templ trapsPage(g grid, base string) {
+	@style()
+	@views(base, true)
+	if len(g.Rows) == 0 {
+		<p class="muted">Nobody has sent anyone a trap yet.</p>
+	} else {
+		<p class="muted">Each row is who found the traps, each column who got them.</p>
+		@gridTable(g, "trap")
+		@top(g, "Top trapper", "trap")
+	}
+	<p class="muted">{ g.notes("trap", "Traps players found for themselves don't count.") }</p>
+}
+
+templ views(base string, traps bool) {
+	<nav class="subnav" aria-label="What to count">
+		<a
+			href={ base + "/" }
+			if !traps {
+				aria-current="page"
+			}
+		>Items</a>
+		<a
+			href={ base + "/?show=traps" }
+			if traps {
+				aria-current="page"
+			}
+		>Traps</a>
+	</nav>
+}
+
+templ gridTable(g grid, noun string) {
+	<div class="table-wrap helpers" tabindex="0" role="region" aria-label={ noun + "s sent between players" }>
+		<table>
+			<thead>
+				<tr>
+					<th class="who" scope="col">Sent by</th>
+					<th class="total" scope="col">Total</th>
+					for _, r := range g.Receivers {
+						<th scope="col" class={ "to", templ.KV("mine", r.Mine), templ.KV("link", r.link()) }><span>{ r.Name }</span></th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range g.Rows {
+					<tr
+						if r.Mine {
+							class="mine"
+						}
+					>
+						<th class="who" scope="row">
+							@name(r.slot)
+						</th>
+						<td class="total">{ r.Total }</td>
+						for i, n := range r.Counts {
+							if to := g.Receivers[i]; to.Slot.Slot == r.Slot.Slot {
+								<td class="self"></td>
+							} else if n == 0 {
+								<td></td>
+							} else {
+								<td class={ g.tint(n) } title={ fmt.Sprintf("%s to %s: %s", r.Name, to.Name, count(n, noun)) }>{ n }</td>
+							}
 						}
 					</tr>
-				</thead>
-				<tbody>
-					for _, r := range g.Rows {
-						<tr
-							if r.Mine {
-								class="mine"
-							}
-						>
-							<th class="who" scope="row">
-								@name(r.slot)
-							</th>
-							<td class="total">{ r.Total }</td>
-							for i, n := range r.Counts {
-								if to := g.Receivers[i]; to.Slot.Slot == r.Slot.Slot {
-									<td class="self"></td>
-								} else if n == 0 {
-									<td></td>
-								} else {
-									<td class={ g.tint(n) } title={ fmt.Sprintf("%s to %s: %s", r.Name, to.Name, items(n)) }>{ n }</td>
-								}
-							}
-						</tr>
-					}
-				</tbody>
-			</table>
-		</div>
-		{{ names, total, tied := g.topHelpers() }}
-		<p class="top">
-			if tied == 1 {
-				Top helper: <strong>{ names }</strong>, { items(total) }
-			} else {
-				Top helpers: <strong>{ names }</strong>, { items(total) } each
-			}
-		</p>
-		<p class="muted">
-			Traps don't count, nor items players found for themselves.
-			if g.links() {
-				Names in italics are item links: each item reaches all the members, and counts once.
-			}
-			if g.Bulk > 0 {
-				{ items(g.Bulk) } sent by a release or a collect left out.
-			}
-		</p>
-	}
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ top(g grid, title, noun string) {
+	{{ names, total, tied := g.top() }}
+	<p class="top">
+		if tied == 1 {
+			{ title }: <strong>{ names }</strong>, { count(total, noun) }
+		} else {
+			{ title }s: <strong>{ names }</strong>, { count(total, noun) } each
+		}
+	</p>
 }
 
 templ name(s slot) {
@@ -106,7 +137,6 @@ templ style() {
 	<style>
 		main:has(.helpers){width:fit-content;min-width:min(52rem,100%);max-width:100%}
 		main:has(.helpers) .module-panel p{max-width:46rem}
-		.module-panel .intro{margin-top:0}
 		.helpers{margin:.75rem 0 1rem}
 		.helpers table{width:auto}
 		.helpers td{min-width:2.5rem;padding:.4rem .5rem;text-align:center;border:1px solid var(--line)}
