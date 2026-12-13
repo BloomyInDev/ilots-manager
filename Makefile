@@ -17,7 +17,7 @@ TINYGO_VERSION := 0.45.0
 TINYGO_ARCH := $(if $(filter aarch64 arm64,$(shell uname -m)),arm64,amd64)
 TINYGO_SHA256_amd64 := a8557e525b8b125b02ca52b6ece5ec3bd9bda8e6d9a04321a3b3a9c5c82bc8a8
 TINYGO_SHA256_arm64 := 20884c786bd891a6dc7f195d9fd71ddf2a9554039a039d9d5b986667cfb81576
-TINYGO_DIR := third_party/tinygo-$(TINYGO_VERSION)
+TINYGO_DIR := third_party/.tinygo-$(TINYGO_VERSION)
 TINYGO := $(TINYGO_DIR)/bin/tinygo
 
 MODULES := $(patsubst %/,%.wasm,$(filter-out modules/sdk/,$(wildcard modules/*/)))
