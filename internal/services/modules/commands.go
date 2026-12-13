@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -101,6 +102,7 @@ type commandInput struct {
 	Slot    int    `json:"slot"`
 	Command string `json:"command"`
 	Args    string `json:"args"`
+	Now     int64  `json:"now"`
 }
 
 // Command returns how to answer text, a chat line from the player in slot, when it is !help or a
@@ -130,7 +132,8 @@ func (h *Host) Command(roomID string, slot int, text string) func(context.Contex
 			slog.Error("command room", "room", roomID, "err", err)
 			return nil
 		}
-		in := commandInput{Room: h.roomInfo(room).For(m.ID), Slot: slot, Command: name, Args: args}
+		in := commandInput{Room: h.roomInfo(room).For(m.ID), Slot: slot, Command: name, Args: args,
+			Now: time.Now().UnixMilli()}
 		out, err := m.call(ctx, roomID, "on_command", in)
 		if err != nil {
 			slog.Error("module on_command", "module", m.ID, "room", roomID, "command", name, "err", err)

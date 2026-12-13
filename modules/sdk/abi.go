@@ -98,6 +98,8 @@ type CommandInput struct {
 	// Command is the name, lowercase and without the "!".
 	Command string `json:"command"`
 	Args    string `json:"args"`
+	// Now is Unix milliseconds.
+	Now int64 `json:"now"`
 }
 
 type PanelInput struct {

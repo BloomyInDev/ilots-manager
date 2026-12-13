@@ -123,7 +123,7 @@ ABI v1, JSON in, JSON out:
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
 | `transform_bounce` | `{room, slot, bounce}` | `{bounce}` or `{drop: true}` |
-| `on_command` | `{room, slot, command, args}` | `[actions]` |
+| `on_command` | `{room, slot, command, args, now}` | `[actions]` |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
@@ -148,7 +148,7 @@ ABI v1, JSON in, JSON out:
   Webhooks come when a module needs them.
 - `on_tick` runs every `tick` seconds (5 at least) in each awake room that enabled the module, never
   in a sleeping one. `now` is Unix milliseconds. Modules have no wall clock (`time.Now()` is not
-  the real time): event `ts` and tick `now` are the only times they get.
+  the real time): event `ts` and the `now` of `on_tick` and `on_command` are the only times they get.
 - Each call runs in a fresh instance (about 5 ms for a Go module), so state lives in the kv only.
   Calls to one module are serialized and time out after 5 s.
 - `transform_bounce` reshapes a `Bounce` a player sends before MultiServer delivers it, for
