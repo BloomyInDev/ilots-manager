@@ -173,6 +173,11 @@ ABI v1, JSON in, JSON out:
   `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and no line crosses a break.
   A release or collect sends every remaining location at once, so it shows as a jump. `!checks`
   answers each player's total to the sender only, highest first.
+- `modules/commands` has no panel, only commands, answered to the sender alone: `!left` (players
+  without their goal, from `room_state`), `!goals`, `!last <player>` and `!session`. A `<player>` is
+  a slot name in any case, never an item-link group. A goal's time counts what `modules/checks`
+  draws, the time the room was awake and recorded. `!last` ignores the checks of a release or a
+  collect, which the server sends for the player.
 - Chat commands: a player types `!name args`. A module declares each command it answers in its
   manifest (`args` is the hint `!help` shows); `on_command` gets the name lowercase and without the
   `!`, `args` the rest of the line trimmed, and `slot` the sender. The proxy takes such a `Say` out of

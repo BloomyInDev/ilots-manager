@@ -16,8 +16,8 @@ import (
 )
 
 // modulesDir holds the deathlink module, probeDir the probe from testdata, dlgroupsDir dlgroups,
-// trapsDir traps, checksDir checks.
-var modulesDir, probeDir, dlgroupsDir, trapsDir, checksDir string
+// trapsDir traps, checksDir checks, commandsDir commands.
+var modulesDir, probeDir, dlgroupsDir, trapsDir, checksDir, commandsDir string
 
 func TestMain(m *testing.M) {
 	modulesDir = buildModule("../../../modules/deathlink", "deathlink")
@@ -25,12 +25,14 @@ func TestMain(m *testing.M) {
 	dlgroupsDir = buildModule("../../../modules/dlgroups", "dlgroups")
 	trapsDir = buildModule("../../../modules/traps", "traps")
 	checksDir = buildModule("../../../modules/checks", "checks")
+	commandsDir = buildModule("../../../modules/commands", "commands")
 	code := m.Run()
 	_ = os.RemoveAll(modulesDir)
 	_ = os.RemoveAll(probeDir)
 	_ = os.RemoveAll(dlgroupsDir)
 	_ = os.RemoveAll(trapsDir)
 	_ = os.RemoveAll(checksDir)
+	_ = os.RemoveAll(commandsDir)
 	os.Exit(code)
 }
 
