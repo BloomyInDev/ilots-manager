@@ -1,8 +1,13 @@
 package observer
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,6 +165,31 @@ func TestObserverStopsWithItsRoom(t *testing.T) {
 
 	r.Stop(room.ID, 10*time.Second)
 	eventually(t, "the observer to forget the room", func() bool { return o.States(room.ID) == nil })
+}
+
+func TestObserverQuietWhenRoomExitsAfterItsSocket(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	srv.Close()
+
+	checks := 0
+	o := &Observer{Retry: time.Millisecond, Alive: func(string) bool { checks++; return checks == 1 }}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	w := &watch{clients: map[int]int{}, status: map[int]int{}, changed: func() {}}
+	o.run(ctx, w, Room{ID: "r", Port: port})
+
+	if ctx.Err() != nil {
+		t.Fatal("the observer kept retrying a room that exited")
+	}
+	if logs.Len() != 0 {
+		t.Errorf("logged a normal sleep: %s", logs.String())
+	}
 }
 
 func TestObserverRefusedWithWrongPassword(t *testing.T) {

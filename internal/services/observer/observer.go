@@ -146,7 +146,6 @@ func (o *Observer) run(ctx context.Context, w *watch, room Room) {
 			return
 		}
 		// Joins that happen while we're away are lost, so start again from "nobody online".
-		slog.Warn("observer lost its room, reconnecting", "room", room.ID, "err", err)
 		w.mu.Lock()
 		clear(w.clients)
 		if w.lost.IsZero() {
@@ -159,6 +158,12 @@ func (o *Observer) run(ctx context.Context, w *watch, room Room) {
 			return
 		case <-time.After(o.Retry):
 		}
+		// A room going to sleep closes its socket before its process exits, so only now is it telling.
+		if o.Alive != nil && !o.Alive(room.ID) {
+			o.Forget(room.ID)
+			return
+		}
+		slog.Warn("observer lost its room, reconnecting", "room", room.ID, "err", err)
 	}
 }
 
