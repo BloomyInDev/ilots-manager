@@ -9,6 +9,7 @@ import (
 	"github.com/extism/go-pdk"
 
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
+	"github.com/bloomyindev/ilots-manager/modules/sdk/render"
 )
 
 // session is a stretch the observer recorded, Start to End in Unix ms. An open session's End is the
@@ -162,7 +163,7 @@ func panel() int32 {
 	if now, err := strconv.ParseInt(string(sdk.KVGet("now")), 10, 64); err == nil {
 		st.seen(now)
 	}
-	pdk.OutputString(render(st, in.Room, in.Viewer))
+	pdk.OutputString(render.HTML(checksPanel(st, chartPlayers(st, in.Room, in.Viewer))))
 	return 0
 }
 

@@ -3,9 +3,9 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"html"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,35 +22,11 @@ const (
 	endLabels = 4
 )
 
-// The dataviz reference categorical palette, light then dark, in slot order.
-var palette = [][2]string{
-	{"#257de0", "#338ced"}, {"#f47230", "#e76624"}, {"#00b894", "#00a888"}, {"#f2a600", "#d28e05"},
-	{"#ee7fac", "#e24d8b"}, {"#008a17", "#0aac23"}, {"#6a4ce2", "#9887ef"}, {"#ec4647", "#eb6263"},
-}
+// colors is how many --c variables chart.templ defines: the dataviz reference categorical palette.
+const colors = 8
 
 // dashes tells apart players sharing a color past the eighth.
 var dashes = []string{"", "7 4", "2 3"}
-
-const style = `<style>
-.checks-ot{--c0:#257de0;--c1:#f47230;--c2:#00b894;--c3:#f2a600;--c4:#ee7fac;--c5:#008a17;--c6:#6a4ce2;--c7:#ec4647}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .checks-ot{` + darkVars + `}}
-:root[data-theme="dark"] .checks-ot{` + darkVars + `}
-.checks-ot svg{display:block;width:100%;height:auto;overflow:visible}
-.checks-ot text{fill:var(--muted);font-size:11px;font-family:var(--sans)}
-.checks-ot .grid{stroke:var(--line);stroke-width:1}
-.checks-ot .gap{fill:var(--bg);stroke:var(--line);stroke-dasharray:3 3}
-.checks-ot .busy{fill:var(--accent);opacity:.07}
-.checks-ot .line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.checks-ot.claimed .line{opacity:.35}
-.checks-ot.claimed .line.mine{opacity:1;stroke-width:3}
-.checks-ot .end{fill:var(--text)}
-.checks-ot ul{list-style:none;display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin:.5rem 0 0;padding:0;font-size:.9em}
-.checks-ot li svg{display:inline;width:18px;height:8px;margin-right:.35rem}
-.checks-ot.claimed li:not(.mine){color:var(--muted)}
-.checks-ot .busiest{margin:.5rem 0 0}
-</style>`
-
-const darkVars = `--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--c6:#9887ef;--c7:#eb6263`
 
 type player struct {
 	sdk.Slot
@@ -59,13 +35,9 @@ type player struct {
 	mine   bool
 }
 
-func (p player) stroke() string {
-	s := fmt.Sprintf(`stroke="var(--c%d)"`, p.index%len(palette))
-	if d := dashes[min(p.index/len(palette), len(dashes)-1)]; d != "" {
-		s += fmt.Sprintf(` stroke-dasharray="%s"`, d)
-	}
-	return s
-}
+func (p player) stroke() string { return fmt.Sprintf("var(--c%d)", p.index%colors) }
+
+func (p player) dash() string { return dashes[min(p.index/colors, len(dashes)-1)] }
 
 // segment is a session as drawn: its place on the x axis.
 type segment struct {
@@ -80,7 +52,8 @@ func (g segment) at(t int64) float64 {
 	return g.x + g.w*float64(t-g.Start)/float64(g.End-g.Start)
 }
 
-func render(st state, room sdk.Room, viewer sdk.Viewer) string {
+// chartPlayers is empty until someone has a check.
+func chartPlayers(st state, room sdk.Room, viewer sdk.Viewer) []player {
 	var players []player
 	total := 0
 	for _, s := range room.Slots {
@@ -94,22 +67,9 @@ func render(st state, room sdk.Room, viewer sdk.Viewer) string {
 			mine: slices.Contains(viewer.Slots, s.Slot)})
 	}
 	if total == 0 {
-		return `<p class="muted">No checks yet.</p>`
+		return nil
 	}
-	claimed := slices.ContainsFunc(players, func(p player) bool { return p.mine })
-
-	var b strings.Builder
-	b.WriteString(style)
-	class := "checks-ot"
-	if claimed {
-		class += " claimed"
-	}
-	fmt.Fprintf(&b, `<div class="%s">`, class)
-	chart(&b, st, players)
-	legend(&b, players)
-	busiest(&b, players)
-	b.WriteString(`</div>`)
-	return b.String()
+	return players
 }
 
 // shown are the sessions worth drawing: those with a check in them, and the current one.
@@ -127,7 +87,45 @@ func shown(st state, players []player) []session {
 	return out
 }
 
-func chart(b *strings.Builder, st state, players []player) {
+// plot is the chart laid out, for chart.templ to draw. Coordinates are in the SVG's viewBox.
+type plot struct {
+	Right, Bottom, Height float64
+	Grid                  []gridline
+	Gaps                  []gap
+	Busy                  []band
+	Ticks                 []tick
+	Lines                 []line
+	Ends                  []endLabel
+}
+
+type gridline struct {
+	Y     float64
+	Count int
+}
+
+type band struct{ X, W float64 }
+
+type gap struct {
+	band
+	Lasted string
+}
+
+type tick struct {
+	X            float64
+	Text, Anchor string
+}
+
+type line struct {
+	player
+	Path string
+}
+
+type endLabel struct {
+	X, Y float64
+	Text string
+}
+
+func layout(st state, players []player) plot {
 	padRight := 8.0
 	labelled := len(players) <= endLabels
 	if labelled {
@@ -170,28 +168,27 @@ func chart(b *strings.Builder, st state, players []player) {
 	top := (most + step - 1) / step * step
 	y := func(c int) float64 { return plotBottom - plotH*float64(c)/float64(top) }
 
-	fmt.Fprintf(b, `<svg viewBox="0 0 %d %d" role="img" aria-label="Cumulative checks per player over the time the room was awake">`, width, height)
+	out := plot{Right: padLeft + plotW, Bottom: plotBottom, Height: plotH, Ticks: timeTicks(segs)}
 	for c := 0; c <= top; c += step {
-		fmt.Fprintf(b, `<line class="grid" x1="%d" x2="%.1f" y1="%.1f" y2="%.1f"/>`, padLeft, padLeft+plotW, y(c), y(c))
-		fmt.Fprintf(b, `<text x="%d" y="%.1f" text-anchor="end" dominant-baseline="middle">%d</text>`, padLeft-6, y(c), c)
+		out.Grid = append(out.Grid, gridline{y(c), c})
 	}
 	for i := 1; i < len(segs); i++ {
 		prev, next := segs[i-1], segs[i]
-		fmt.Fprintf(b, `<rect class="gap" x="%.1f" y="%d" width="%.1f" height="%.1f"><title>Not drawn: %s asleep or not recorded</title></rect>`,
-			prev.x+prev.w+gapW*0.25, padTop, gapW*0.5, plotH, duration(next.Start-prev.End))
+		out.Gaps = append(out.Gaps, gap{band{prev.x + prev.w + gapW*0.25, gapW * 0.5}, duration(next.Start - prev.End)})
 	}
 	if from, _, ok := busiestHour(players); ok {
 		for _, g := range segs {
 			lo, hi := max(from, g.Start), min(from+hour, g.End)
 			if lo < hi {
-				fmt.Fprintf(b, `<rect class="busy" x="%.1f" y="%d" width="%.1f" height="%.1f"/>`, g.at(lo), padTop, max(g.at(hi)-g.at(lo), 1), plotH)
+				out.Busy = append(out.Busy, band{g.at(lo), max(g.at(hi)-g.at(lo), 1)})
 			}
 		}
 	}
-	timeTicks(b, segs, plotBottom)
-
-	order := slices.Clone(players)
-	slices.SortStableFunc(order, func(a, c player) int {
+	for _, p := range players {
+		out.Lines = append(out.Lines, line{p, path(p.checks, segs, y)})
+	}
+	// The viewer's own lines last, on top of the others.
+	slices.SortStableFunc(out.Lines, func(a, c line) int {
 		if a.mine == c.mine {
 			return 0
 		}
@@ -200,18 +197,10 @@ func chart(b *strings.Builder, st state, players []player) {
 		}
 		return -1
 	})
-	for _, p := range order {
-		class := "line"
-		if p.mine {
-			class += " mine"
-		}
-		fmt.Fprintf(b, `<path class="%s" %s d="%s"><title>%s: %d checks</title></path>`,
-			class, p.stroke(), path(p.checks, segs, y), html.EscapeString(p.Name), len(p.checks))
-	}
 	if labelled {
-		endLabelsAt(b, players, segs[len(segs)-1], y)
+		out.Ends = endLabelsAt(players, segs[len(segs)-1], y)
 	}
-	b.WriteString(`</svg>`)
+	return out
 }
 
 // path draws the steps of one player's count, a separate subpath per segment so that nothing
@@ -230,37 +219,31 @@ func path(checks []int64, segs []segment, y func(int) float64) string {
 	return d.String()
 }
 
-func endLabelsAt(b *strings.Builder, players []player, last segment, y func(int) float64) {
-	type label struct {
-		y    float64
-		text string
-	}
-	labels := make([]label, len(players))
+func endLabelsAt(players []player, last segment, y func(int) float64) []endLabel {
+	labels := make([]endLabel, len(players))
 	for i, p := range players {
 		c, _ := slices.BinarySearch(p.checks, last.End+1)
-		labels[i] = label{y(c), fmt.Sprintf("%s %d", p.Name, c)}
+		labels[i] = endLabel{last.x + last.w + 6, y(c), fmt.Sprintf("%s %d", p.Name, c)}
 	}
-	slices.SortFunc(labels, func(a, c label) int { return cmp.Compare(a.y, c.y) })
-	const gap = 13.0
+	slices.SortFunc(labels, func(a, c endLabel) int { return cmp.Compare(a.Y, c.Y) })
+	const spacing = 13.0
 	for i := 1; i < len(labels); i++ {
-		labels[i].y = max(labels[i].y, labels[i-1].y+gap)
+		labels[i].Y = max(labels[i].Y, labels[i-1].Y+spacing)
 	}
-	if over := labels[len(labels)-1].y - float64(height-padBottom); over > 0 {
+	if over := labels[len(labels)-1].Y - float64(height-padBottom); over > 0 {
 		for i := range labels {
-			labels[i].y -= over
+			labels[i].Y -= over
 		}
 	}
-	for _, l := range labels {
-		fmt.Fprintf(b, `<text class="end" x="%.1f" y="%.1f" dominant-baseline="middle">%s</text>`,
-			last.x+last.w+6, l.y, html.EscapeString(l.text))
-	}
+	return labels
 }
 
 var tickSteps = []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 3 * time.Hour,
 	6 * time.Hour, 12 * time.Hour, 24 * time.Hour, 48 * time.Hour, 7 * 24 * time.Hour}
 
 // timeTicks labels each segment's start, then round times inside it where their text fits.
-func timeTicks(b *strings.Builder, segs []segment, plotBottom float64) {
+func timeTicks(segs []segment) []tick {
+	var ticks []tick
 	const charW, pad = 6.2, 10.0
 	lastRight, lastDay := math.Inf(-1), ""
 	put := func(x float64, t int64, anchor string) {
@@ -277,8 +260,7 @@ func timeTicks(b *strings.Builder, segs []segment, plotBottom float64) {
 		if left < lastRight+pad {
 			return
 		}
-		fmt.Fprintf(b, `<line class="grid" x1="%.1f" x2="%.1f" y1="%.1f" y2="%.1f"/>`, x, x, plotBottom, plotBottom+4)
-		fmt.Fprintf(b, `<text x="%.1f" y="%.1f" text-anchor="%s">%s</text>`, x, plotBottom+16, anchor, text)
+		ticks = append(ticks, tick{x, text, anchor})
 		lastRight, lastDay = left+w, day
 	}
 	for _, g := range segs {
@@ -300,7 +282,7 @@ func timeTicks(b *strings.Builder, segs []segment, plotBottom float64) {
 			}
 		}
 	}
-	b.WriteString(`<text x="` + fmt.Sprint(width-2) + `" y="` + fmt.Sprintf("%.1f", plotBottom+16) + `" text-anchor="end">UTC</text>`)
+	return ticks
 }
 
 func niceStep(most int) int {
@@ -310,19 +292,6 @@ func niceStep(most int) int {
 		}
 	}
 	return 10000
-}
-
-func legend(b *strings.Builder, players []player) {
-	b.WriteString(`<ul>`)
-	for _, p := range players {
-		class := ""
-		if p.mine {
-			class = ` class="mine"`
-		}
-		fmt.Fprintf(b, `<li%s><svg viewBox="0 0 18 8" aria-hidden="true"><line x1="1" x2="17" y1="4" y2="4" stroke-width="3" %s/></svg>%s <strong>%d</strong></li>`,
-			class, p.stroke(), html.EscapeString(p.Name), len(p.checks))
-	}
-	b.WriteString(`</ul>`)
 }
 
 // busiestHour is the hour, from its start, holding the most checks, the earliest on a tie.
@@ -345,11 +314,8 @@ func busiestHour(players []player) (int64, int, bool) {
 	return from, best, best > 0
 }
 
-func busiest(b *strings.Builder, players []player) {
-	from, n, ok := busiestHour(players)
-	if !ok {
-		return
-	}
+// sharesOf is who made the checks of the hour starting at from, "Alice 3, Bob 1".
+func sharesOf(players []player, from int64) string {
 	type share struct {
 		name string
 		n    int
@@ -365,12 +331,13 @@ func busiest(b *strings.Builder, players []player) {
 	slices.SortStableFunc(shares, func(a, c share) int { return c.n - a.n })
 	parts := make([]string, len(shares))
 	for i, s := range shares {
-		parts[i] = fmt.Sprintf("%s %d", html.EscapeString(s.name), s.n)
+		parts[i] = fmt.Sprintf("%s %d", s.name, s.n)
 	}
-	start, end := time.UnixMilli(from).UTC(), time.UnixMilli(from+hour).UTC()
-	fmt.Fprintf(b, `<p class="busiest">Busiest hour: <time datetime="%s">%s to %s UTC</time>, <strong>%d checks</strong> <span class="muted">(%s)</span></p>`,
-		start.Format(time.RFC3339), start.Format("Jan 2 15:04"), end.Format("15:04"), n, strings.Join(parts, ", "))
+	return strings.Join(parts, ", ")
 }
+
+// px is a coordinate as the SVG writes it.
+func px(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) }
 
 func duration(ms int64) string {
 	d := time.Duration(ms) * time.Millisecond

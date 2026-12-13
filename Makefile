@@ -30,7 +30,7 @@ build: generate
 
 ## modules: each modules/<name>/ Go module -> modules/<name>.wasm, which the server loads at startup;
 ## modules/sdk is the library they share, not a module
-modules:
+modules: generate
 	for dir in modules/*/; do \
 		[ "$$dir" = modules/sdk/ ] && continue; \
 		(cd $$dir && GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o ../$$(basename $$dir).wasm .) || exit 1; \

@@ -5,15 +5,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"html"
 	"slices"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/extism/go-pdk"
 
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
+	"github.com/bloomyindev/ilots-manager/modules/sdk/render"
 )
 
 // historySize caps the stored deaths; the counts keep growing past it.
@@ -145,16 +143,6 @@ func ranking(st state) []count {
 	return out
 }
 
-func countsTable(st state) string {
-	var b strings.Builder
-	b.WriteString(`<table><thead><tr><th>Player</th><th class="center">Deaths</th></tr></thead><tbody>`)
-	for _, c := range ranking(st) {
-		fmt.Fprintf(&b, `<tr><td>%s</td><td class="center">%d</td></tr>`, html.EscapeString(c.Player), c.Deaths)
-	}
-	b.WriteString(`</tbody></table>`)
-	return b.String()
-}
-
 //go:wasmexport panel
 func panel() int32 {
 	var in sdk.PanelInput
@@ -162,13 +150,7 @@ func panel() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	st := load()
-	if len(st.Counts) == 0 {
-		pdk.OutputString(`<p class="muted">Nobody has died yet.</p>`)
-		return 0
-	}
-	pdk.OutputString(countsTable(st) +
-		fmt.Sprintf(`<p><a href="%s/">Every death</a></p>`, html.EscapeString(in.Room.Base)))
+	pdk.OutputString(render.HTML(deathsPanel(ranking(load()), in.Room.Base)))
 	return 0
 }
 
@@ -180,27 +162,10 @@ func handleRoute() int32 {
 		return 1
 	}
 	if in.Path != "/" {
-		_ = pdk.OutputJSON(sdk.Response{Status: 404, HTML: `<p>No such page.</p>`})
+		_ = pdk.OutputJSON(sdk.Response{Status: 404, HTML: render.HTML(noSuchPage())})
 		return 0
 	}
-	st := load()
-	var b strings.Builder
-	b.WriteString(`<h2>Deaths per player</h2>`)
-	if len(st.Counts) == 0 {
-		b.WriteString(`<p class="muted">Nobody has died yet.</p>`)
-	} else {
-		b.WriteString(countsTable(st))
-		b.WriteString(`<h2>Every death</h2><table><thead><tr><th>When</th><th>Player</th><th>Cause</th></tr></thead><tbody>`)
-		for i := len(st.History) - 1; i >= 0; i-- {
-			d := st.History[i]
-			when := time.UnixMilli(d.Time).UTC()
-			fmt.Fprintf(&b, `<tr><td><time datetime="%s">%s</time></td><td>%s</td><td>%s</td></tr>`,
-				when.Format(time.RFC3339), when.Format("Jan 2 15:04 UTC"),
-				html.EscapeString(d.Source), html.EscapeString(d.Cause))
-		}
-		b.WriteString(`</tbody></table>`)
-	}
-	_ = pdk.OutputJSON(sdk.Response{Status: 200, HTML: b.String()})
+	_ = pdk.OutputJSON(sdk.Response{Status: 200, HTML: render.HTML(deathsPage(load()))})
 	return 0
 }
 

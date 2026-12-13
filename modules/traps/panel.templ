@@ -1,0 +1,43 @@
+package main
+
+import (
+	"slices"
+
+	"github.com/bloomyindev/ilots-manager/modules/sdk"
+)
+
+templ trapsPanel(rows []row, viewer sdk.Viewer) {
+	if len(rows) == 0 {
+		<p class="muted">No trap has been sent yet.</p>
+	} else {
+		<table>
+			<thead>
+				<tr>
+					<th>Player</th>
+					<th class="center">Received</th>
+					<th class="center">Sent</th>
+					<th>Which</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range rows {
+					{{ mine := slices.Contains(viewer.Slots, r.Slot) }}
+					<tr
+						if mine {
+							class="mine"
+						}
+					>
+						if mine {
+							<td>{ r.Name }<span class="you">you</span></td>
+						} else {
+							<td>{ r.Name }</td>
+						}
+						<td class="center">{ r.Received }</td>
+						<td class="center">{ r.Sent }</td>
+						<td class="muted">{ which(r.Traps) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}

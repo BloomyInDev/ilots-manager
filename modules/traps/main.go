@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"html"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/extism/go-pdk"
 
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
+	"github.com/bloomyindev/ilots-manager/modules/sdk/render"
 )
 
 // flagTrap is NetUtils.ItemClassification.trap as ItemSend carries it.
@@ -146,37 +146,20 @@ func panel() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	st := load()
-	if len(st) == 0 {
-		pdk.OutputString(`<p class="muted">No trap has been sent yet.</p>`)
-		return 0
-	}
-	var b strings.Builder
-	b.WriteString(`<table><thead><tr><th>Player</th><th class="center">Received</th><th class="center">Sent</th><th>Which</th></tr></thead><tbody>`)
-	for _, r := range rows(st, in.Room) {
-		mine := slices.Contains(in.Viewer.Slots, r.Slot)
-		if mine {
-			b.WriteString(`<tr class="mine">`)
-		} else {
-			b.WriteString(`<tr>`)
-		}
-		b.WriteString(`<td>` + html.EscapeString(r.Name))
-		if mine {
-			b.WriteString(`<span class="you">you</span>`)
-		}
-		which := make([]string, len(r.Traps))
-		for i, t := range r.Traps {
-			which[i] = html.EscapeString(t.Name)
-			if t.Count > 1 {
-				which[i] += fmt.Sprintf(" ×%d", t.Count)
-			}
-		}
-		fmt.Fprintf(&b, `</td><td class="center">%d</td><td class="center">%d</td><td class="muted">%s</td></tr>`,
-			r.Received, r.Sent, strings.Join(which, ", "))
-	}
-	b.WriteString(`</tbody></table>`)
-	pdk.OutputString(b.String())
+	pdk.OutputString(render.HTML(trapsPanel(rows(load(), in.Room), in.Viewer)))
 	return 0
+}
+
+// which lists the traps a player received, "Ice Trap ×2, Spin Trap".
+func which(traps []trap) string {
+	out := make([]string, len(traps))
+	for i, t := range traps {
+		out[i] = t.Name
+		if t.Count > 1 {
+			out[i] += fmt.Sprintf(" ×%d", t.Count)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func main() {}

@@ -1,0 +1,71 @@
+package main
+
+import (
+	"slices"
+	"time"
+)
+
+templ deathsPanel(counts []count, base string) {
+	if len(counts) == 0 {
+		@nobodyDied()
+	} else {
+		@countsTable(counts)
+		<p><a href={ base + "/" }>Every death</a></p>
+	}
+}
+
+templ deathsPage(st state) {
+	<h2>Deaths per player</h2>
+	if len(st.Counts) == 0 {
+		@nobodyDied()
+	} else {
+		@countsTable(ranking(st))
+		<h2>Every death</h2>
+		<table>
+			<thead>
+				<tr>
+					<th>When</th>
+					<th>Player</th>
+					<th>Cause</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, d := range slices.Backward(st.History) {
+					{{ when := time.UnixMilli(d.Time).UTC() }}
+					<tr>
+						<td><time datetime={ when.Format(time.RFC3339) }>{ when.Format("Jan 2 15:04 UTC") }</time></td>
+						<td>{ d.Source }</td>
+						<td>{ d.Cause }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+templ countsTable(counts []count) {
+	<table>
+		<thead>
+			<tr>
+				<th>Player</th>
+				<th class="center">Deaths</th>
+			</tr>
+		</thead>
+		<tbody>
+			for _, c := range counts {
+				<tr>
+					<td>{ c.Player }</td>
+					<td class="center">{ c.Deaths }</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+templ nobodyDied() {
+	<p class="muted">Nobody has died yet.</p>
+}
+
+templ noSuchPage() {
+	<p>No such page.</p>
+}

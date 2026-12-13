@@ -1,0 +1,85 @@
+package main
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/bloomyindev/ilots-manager/modules/sdk"
+)
+
+templ groupsPanel(groups []members, base string) {
+	if len(groups) == 0 {
+		<p class="muted">No groups: every death reaches everyone.</p>
+	} else {
+		<table>
+			<thead>
+				<tr>
+					<th>Group</th>
+					<th>Players</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, m := range groups {
+					<tr>
+						<td>{ groupName(m.Group) }</td>
+						<td>{ strings.Join(m.Players, ", ") }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+	<p><a href={ base + "/" }>Groups by player</a></p>
+}
+
+templ groupsPage(g groups, room sdk.Room, manager, saved bool) {
+	if saved {
+		<p class="alert" role="status">Groups saved.</p>
+	}
+	<p>
+		A death only reaches the players in the sender's group. Players with no group form
+		one group together; with no group at all, every death reaches everyone.
+	</p>
+	if manager {
+		<form class="stack" method="post" action={ room.Base + "/" }>
+			@groupsTable(g, room, true)
+			<button class="btn" type="submit">Save</button>
+		</form>
+	} else {
+		@groupsTable(g, room, false)
+	}
+}
+
+templ groupsTable(g groups, room sdk.Room, editable bool) {
+	<table>
+		<thead>
+			<tr>
+				<th>Player</th>
+				<th>Game</th>
+				<th>Group</th>
+			</tr>
+		</thead>
+		<tbody>
+			for _, s := range players(room) {
+				<tr>
+					<td>{ s.Name }</td>
+					<td>{ s.Game }</td>
+					<td>
+						if editable {
+							<input name={ "group:" + strconv.Itoa(s.Slot) } value={ g[s.Slot] } placeholder="Everyone else" aria-label={ "Group of " + s.Name }/>
+						} else {
+							{ groupName(g[s.Slot]) }
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+templ ownerOnly() {
+	<p>Only the room's owner can change the groups.</p>
+}
+
+templ noSuchPage() {
+	<p>No such page.</p>
+}
