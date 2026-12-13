@@ -1,0 +1,133 @@
+package main
+
+import "fmt"
+
+templ helpersPanel(g grid, base string) {
+	if len(g.Rows) == 0 {
+		<p class="muted">Nobody has sent anyone an item yet.</p>
+	} else {
+		<table>
+			<thead>
+				<tr>
+					<th>Top helpers</th>
+					<th class="center">Items sent</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range g.ranking()[:min(3, len(g.Rows))] {
+					<tr
+						if r.Mine {
+							class="mine"
+						}
+					>
+						<td>
+							@name(r.slot)
+						</td>
+						<td class="center">{ r.Total }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		<p><a class="btn btn-quiet" href={ base + "/" }>See the full grid</a></p>
+	}
+}
+
+templ helpersPage(g grid) {
+	if len(g.Rows) == 0 {
+		<p class="muted">Nobody has sent anyone an item yet.</p>
+	} else {
+		@style()
+		<p class="muted intro">Each row is who found the items, each column who they were for.</p>
+		<div class="table-wrap helpers" tabindex="0" role="region" aria-label="Items sent between players">
+			<table>
+				<thead>
+					<tr>
+						<th class="who" scope="col">Sent by</th>
+						<th class="total" scope="col">Total</th>
+						for _, r := range g.Receivers {
+							<th scope="col" class={ "to", templ.KV("mine", r.Mine), templ.KV("link", r.link()) }><span>{ r.Name }</span></th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range g.Rows {
+						<tr
+							if r.Mine {
+								class="mine"
+							}
+						>
+							<th class="who" scope="row">
+								@name(r.slot)
+							</th>
+							<td class="total">{ r.Total }</td>
+							for i, n := range r.Counts {
+								if to := g.Receivers[i]; to.Slot.Slot == r.Slot.Slot {
+									<td class="self"></td>
+								} else if n == 0 {
+									<td></td>
+								} else {
+									<td class={ g.tint(n) } title={ fmt.Sprintf("%s to %s: %s", r.Name, to.Name, items(n)) }>{ n }</td>
+								}
+							}
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		{{ names, total, tied := g.topHelpers() }}
+		<p class="top">
+			if tied == 1 {
+				Top helper: <strong>{ names }</strong>, { items(total) }
+			} else {
+				Top helpers: <strong>{ names }</strong>, { items(total) } each
+			}
+		</p>
+		<p class="muted">
+			Traps don't count, nor items players found for themselves.
+			if g.links() {
+				Names in italics are item links: each item reaches all the members, and counts once.
+			}
+			if g.Bulk > 0 {
+				{ items(g.Bulk) } sent by a release or a collect left out.
+			}
+		</p>
+	}
+}
+
+templ name(s slot) {
+	if s.Mine {
+		{ s.Name }<span class="you">you</span>
+	} else {
+		{ s.Name }
+	}
+}
+
+templ style() {
+	<style>
+		main:has(.helpers){width:fit-content;min-width:min(52rem,100%);max-width:100%}
+		main:has(.helpers) .module-panel p{max-width:46rem}
+		.module-panel .intro{margin-top:0}
+		.helpers{margin:.75rem 0 1rem}
+		.helpers table{width:auto}
+		.helpers td{min-width:2.5rem;padding:.4rem .5rem;text-align:center;border:1px solid var(--line)}
+		.helpers tbody tr:last-child td{border-bottom:1px solid var(--line)}
+		.helpers .to{vertical-align:bottom;padding:.5rem 0;color:var(--text)}
+		.helpers .to span{display:block;margin:0 auto;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+		.helpers .to.mine{color:var(--accent);font-weight:700}
+		.helpers .to.link{font-style:italic}
+		.helpers .who{position:sticky;left:0;z-index:1;background:var(--surface);white-space:nowrap;vertical-align:bottom;padding-left:0}
+		.helpers tbody .who{color:var(--text);vertical-align:middle;border-bottom:0}
+		.helpers .self{background:var(--bg)}
+		.helpers .total{font-weight:600;vertical-align:bottom;text-align:center;border-width:0 0 1px}
+		.helpers .t1{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+		.helpers .t2{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+		.helpers .t3{background:color-mix(in srgb,var(--accent) 24%,transparent)}
+		.helpers .t4{background:color-mix(in srgb,var(--accent) 32%,transparent)}
+		.helpers .t5{background:color-mix(in srgb,var(--accent) 40%,transparent)}
+		.module-panel .top{margin:0 0 .25rem}
+	</style>
+}
+
+templ noSuchPage() {
+	<p>No such page.</p>
+}

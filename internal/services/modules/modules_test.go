@@ -16,8 +16,8 @@ import (
 )
 
 // modulesDir holds the deathlink module, probeDir the probe from testdata, dlgroupsDir dlgroups,
-// trapsDir traps, checksDir checks, commandsDir commands.
-var modulesDir, probeDir, dlgroupsDir, trapsDir, checksDir, commandsDir string
+// trapsDir traps, checksDir checks, commandsDir commands, helpersDir helpers.
+var modulesDir, probeDir, dlgroupsDir, trapsDir, checksDir, commandsDir, helpersDir string
 
 func TestMain(m *testing.M) {
 	// The modules as they ship; make rebuilds only those whose sources changed.
@@ -33,6 +33,7 @@ func TestMain(m *testing.M) {
 	trapsDir = moduleDir(tmp, "traps")
 	checksDir = moduleDir(tmp, "checks")
 	commandsDir = moduleDir(tmp, "commands")
+	helpersDir = moduleDir(tmp, "helpers")
 	probeDir = buildProbe(tmp)
 	code := m.Run()
 	_ = os.RemoveAll(tmp)
