@@ -76,7 +76,7 @@ templ views(base string, traps bool) {
 }
 
 templ gridTable(g grid, noun string) {
-	<div class="table-wrap helpers" tabindex="0" role="region" aria-label={ noun + "s sent between players" }>
+	<div class={ "table-wrap", "helpers", templ.KV("traps", noun == "trap") } tabindex="0" role="region" aria-label={ noun + "s sent between players" }>
 		<table>
 			<thead>
 				<tr>
@@ -137,7 +137,8 @@ templ style() {
 	<style>
 		main:has(.helpers){width:fit-content;min-width:min(52rem,100%);max-width:100%}
 		main:has(.helpers) .module-panel p{max-width:46rem}
-		.helpers{margin:.75rem 0 1rem}
+		.helpers{--tint:var(--accent);margin:.75rem 0 1rem}
+		.helpers.traps{--tint:var(--danger)}
 		.helpers table{width:auto}
 		.helpers td{min-width:2.5rem;padding:.4rem .5rem;text-align:center;border:1px solid var(--line)}
 		.helpers tbody tr:last-child td{border-bottom:1px solid var(--line)}
@@ -149,11 +150,11 @@ templ style() {
 		.helpers tbody .who{color:var(--text);vertical-align:middle;border-bottom:0}
 		.helpers .self{background:var(--bg)}
 		.helpers .total{font-weight:600;vertical-align:bottom;text-align:center;border-width:0 0 1px}
-		.helpers .t1{background:color-mix(in srgb,var(--accent) 8%,transparent)}
-		.helpers .t2{background:color-mix(in srgb,var(--accent) 16%,transparent)}
-		.helpers .t3{background:color-mix(in srgb,var(--accent) 24%,transparent)}
-		.helpers .t4{background:color-mix(in srgb,var(--accent) 32%,transparent)}
-		.helpers .t5{background:color-mix(in srgb,var(--accent) 40%,transparent)}
+		.helpers .t1{background:color-mix(in srgb,var(--tint) 8%,transparent)}
+		.helpers .t2{background:color-mix(in srgb,var(--tint) 16%,transparent)}
+		.helpers .t3{background:color-mix(in srgb,var(--tint) 24%,transparent)}
+		.helpers .t4{background:color-mix(in srgb,var(--tint) 32%,transparent)}
+		.helpers .t5{background:color-mix(in srgb,var(--tint) 40%,transparent)}
 		.module-panel .top{margin:0 0 .25rem}
 	</style>
 }
