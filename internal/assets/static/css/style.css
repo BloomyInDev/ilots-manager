@@ -972,6 +972,11 @@ tfoot td {
 	border-bottom: 0;
 }
 
+.card-actions {
+	display: flex;
+	gap: 0.25rem;
+}
+
 .module-panel h2 {
 	margin-bottom: 0.5rem;
 }

@@ -92,6 +92,9 @@ Connects to its room like a tracker client:
   online and the room's state (asleep, starting, running) with its connect box rendered. `internal/services/live` wakes each stream when its room
   logs an event, someone's presence changes, or the room starts or stops. Module boxes are not
   in the stream: the page fetches each again from `/rooms/{id}/panels/{module}` every 15 s.
+- The page's cards are Players, Activity, then one per enabled module with a panel. A manager reorders
+  or hides them per room on the manage page (`internal/services/cards`). Hiding is display only: the
+  module keeps running, its routes stay open, and `/live` still carries the feed.
 - Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,
   `CommandResult` and `AdminCommandResult`, which only answer us, and our own `Join`.
   `internal/services/feed` turns the ids into names for the
@@ -304,6 +307,7 @@ failures and call time come from the same counters as `/admin/modules`; plus Go 
 | `slots` | room_id, slot, name, game, type |
 | `events` | id, room_id, ts, type, payload (JSON) |
 | `room_modules` | room_id, module (a row means enabled) |
+| `room_cards` | room_id, card (`players`, `activity` or `module:<id>`), position, hidden (no row: last, shown) |
 | `room_entrypoints` | room_id, entrypoint, enabled (no row: the entry point's `default`) |
 | `module_kv` | module, room_id, key, value |
 

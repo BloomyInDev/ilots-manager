@@ -1,19 +1,19 @@
 // Follows the room's stream: appends new activity lines and keeps each player's status fresh.
 (function () {
 	var list = document.querySelector(".feed");
-	if (!list || !window.EventSource) return;
 	var root = document.querySelector(".room-layout");
+	if (!root || !window.EventSource) return;
 	var empty = document.querySelector(".feed-empty");
 
 	function atBottom() {
 		return list.scrollHeight - list.scrollTop - list.clientHeight < 24;
 	}
-	list.scrollTop = list.scrollHeight;
+	if (list) list.scrollTop = list.scrollHeight;
 
-	var last = list.lastElementChild;
-	var source = new EventSource(list.dataset.live + "?after=" + (last ? last.dataset.id : "0"));
+	var source = new EventSource(root.dataset.live);
 
 	source.addEventListener("feed", function (e) {
+		if (!list) return; // a manager hid the activity card
 		var follow = atBottom();
 		list.insertAdjacentHTML("beforeend", JSON.parse(e.data).html);
 		if (empty) empty.hidden = true;

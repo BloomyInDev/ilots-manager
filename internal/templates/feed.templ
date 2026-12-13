@@ -20,10 +20,10 @@ templ FeedLines(lines []feed.Line) {
 	}
 }
 
-templ activity(roomID string, lines []feed.Line) {
+templ activity(lines []feed.Line) {
 	<section class="panel activity">
 		<h2>Activity</h2>
-		<ol class="feed" data-live={ "/rooms/" + roomID + "/live" }>
+		<ol class="feed">
 			@FeedLines(lines)
 		</ol>
 		<p class="muted feed-empty" hidden?={ len(lines) > 0 }>Nothing yet: joins, items, hints and chat show up here.</p>

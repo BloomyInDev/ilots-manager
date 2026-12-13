@@ -635,8 +635,8 @@ type Viewer struct {
 	Slots []int `json:"slots"`
 }
 
-// Panels renders the room page boxes of the room's modules; one that fails is left out.
-func (h *Host) Panels(ctx context.Context, room models.Room, viewer Viewer) []Panel {
+// Panels renders the room page boxes of the room's modules, except the hidden IDs; one that fails is left out.
+func (h *Host) Panels(ctx context.Context, room models.Room, viewer Viewer, hidden ...string) []Panel {
 	mods, err := h.Enabled(room.ID)
 	if err != nil {
 		slog.Error("modules of room", "room", room.ID, "err", err)
@@ -645,7 +645,7 @@ func (h *Host) Panels(ctx context.Context, room models.Room, viewer Viewer) []Pa
 	var panels []Panel
 	info := h.roomInfo(room)
 	for _, m := range mods {
-		if !m.Panel {
+		if !m.Panel || slices.Contains(hidden, m.ID) {
 			continue
 		}
 		out, err := m.call(ctx, room.ID, "panel", map[string]any{"room": info.For(m.ID), "viewer": viewer})

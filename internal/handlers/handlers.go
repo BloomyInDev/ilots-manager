@@ -9,6 +9,7 @@ import (
 
 	"github.com/bloomyindev/ilots-manager/internal/config"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/cards"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/live"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
@@ -22,6 +23,7 @@ type Handlers struct {
 	Tracker *tracker.Service
 	Feed    *feed.Service
 	Modules *modules.Host
+	Cards   *cards.Service
 	Live    *live.Hub
 	Client  *webclient.Service
 	// Metrics serves /metrics; nil when no token is configured.

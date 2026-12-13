@@ -21,6 +21,12 @@ type Slot struct {
 	Type string `db:"type"`
 }
 
+// RoomCard is one box of the room page: "players", "activity" or "module:<id>".
+type RoomCard struct {
+	ID     string `db:"card"`
+	Hidden bool   `db:"hidden"`
+}
+
 // Event is one packet the observer recorded; Payload is its JSON as the room sent it.
 type Event struct {
 	ID      int64

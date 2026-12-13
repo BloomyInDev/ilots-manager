@@ -20,6 +20,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/cards"
 	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/live"
@@ -183,6 +184,7 @@ func serve(cfg config.Config) error {
 		Tracker: trackerSvc,
 		Feed:    feedSvc,
 		Modules: mods,
+		Cards:   &cards.Service{DB: database, Modules: mods},
 		Live:    hub,
 		Client:  &webclient.Service{Commands: mods},
 		Metrics: metricsHandler(stats, cfg.Server.MetricsToken),
