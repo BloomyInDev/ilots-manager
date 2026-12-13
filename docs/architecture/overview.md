@@ -166,7 +166,8 @@ ABI v1, JSON in, JSON out:
 - `modules/deathlink` answers `!deaths` with each player's total, to the sender only.
 - `modules/traps` counts the traps each slot sends and receives: an `ItemSend` whose `item.flags`
   has bit 4 set, stored per `item.player`, `receiving` slot and the name of the event's item part. A
-  trap found in its own world counts as received, not sent.
+  trap found in its own world counts as received, not sent. `!traps` answers the totals to the
+  sender only, without the item-link groups.
 - `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world) as an
   SVG, with the busiest hour below. Its x axis only spans what was recorded: `RoomWake`,
   `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and no line crosses a break.
