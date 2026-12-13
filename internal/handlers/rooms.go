@@ -19,6 +19,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 	"github.com/bloomyindev/ilots-manager/internal/services/apexport"
 	"github.com/bloomyindev/ilots-manager/internal/services/auth"
+	"github.com/bloomyindev/ilots-manager/internal/services/cards"
 	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
@@ -53,6 +54,7 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.Post("/{id}/client/{slot}/say", h.clientSay)
 	r.Get("/{id}/files/{name}", h.roomFile)
 	r.With(h.requireManager).Post("/{id}/modules/{module}", h.toggleModule)
+	r.With(h.requireManager).Post("/{id}/cards/{card}", h.arrangeCard)
 	r.With(h.requireManager).Post("/{id}/entrypoints/{name}", h.toggleEntrypoint)
 	r.Get("/{id}/m/{module}", h.moduleRoute)
 	r.Get("/{id}/m/{module}/*", h.moduleRoute)
@@ -251,7 +253,23 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 		slog.Error("room feed", "room", room.ID, "err", err)
 	}
 	view.Mine = claimedSlots(r, room, slots)
-	view.Panels = h.Modules.Panels(r.Context(), room, h.viewer(r, room, slots))
+	list, err := h.Cards.Room(room.ID)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	var hidden []string
+	for _, c := range list {
+		if !c.Hidden {
+			view.Cards = append(view.Cards, c.ID)
+		} else if c.Module != nil {
+			hidden = append(hidden, c.Module.ID)
+		}
+	}
+	view.Panels = map[string]modules.Panel{}
+	for _, p := range h.Modules.Panels(r.Context(), room, h.viewer(r, room, slots), hidden...) {
+		view.Panels[cards.ModuleCard(p.Module.ID)] = p
+	}
 	render(w, r, http.StatusOK, templates.RoomPage(view))
 }
 
@@ -311,7 +329,12 @@ func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	view := templates.ManageView{Room: room, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID),
+	cardList, err := h.Cards.Room(room.ID)
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	view := templates.ManageView{Room: room, Cards: cardList, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID),
 		Log: log, Addresses: addresses, Entrypoints: h.entrypointChoices(on)}
 	for _, m := range h.Modules.Modules() {
 		view.Modules = append(view.Modules, templates.ModuleRow{Module: m, Enabled: slices.Contains(enabled, m)})
@@ -344,6 +367,33 @@ func (h *Handlers) toggleModule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/rooms/"+room.ID+"/manage", http.StatusSeeOther)
+}
+
+func (h *Handlers) arrangeCard(w http.ResponseWriter, r *http.Request) {
+	roomID, card := chi.URLParam(r, "id"), chi.URLParam(r, "card")
+	var err error
+	switch r.FormValue("action") {
+	case "up":
+		err = h.Cards.Move(roomID, card, -1)
+	case "down":
+		err = h.Cards.Move(roomID, card, 1)
+	case "hide":
+		err = h.Cards.SetHidden(roomID, card, true)
+	case "show":
+		err = h.Cards.SetHidden(roomID, card, false)
+	default:
+		http.Error(w, "unknown action", http.StatusBadRequest)
+		return
+	}
+	if errors.Is(err, cards.ErrNoSuchCard) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/rooms/"+roomID+"/manage#cards", http.StatusSeeOther)
 }
 
 func (h *Handlers) toggleEntrypoint(w http.ResponseWriter, r *http.Request) {

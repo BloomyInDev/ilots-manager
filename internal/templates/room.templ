@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/cards"
 	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
@@ -23,7 +24,9 @@ type RoomView struct {
 	Manager bool
 	States    map[int]observer.State
 	Feed      []feed.Line
-	Panels    []modules.Panel
+	// Cards are the shown cards' IDs in order; Panels holds the module ones by ID.
+	Cards  []string
+	Panels map[string]modules.Panel
 	// Mine are the slots this browser said it plays.
 	Mine []int
 }
@@ -35,6 +38,7 @@ type ManageView struct {
 	Log       string
 	Addresses []entrypoints.Address
 	Modules   []ModuleRow
+	Cards     []cards.Card
 	// Entrypoints is only shown when there is a choice, more than one.
 	Entrypoints []EntrypointChoice
 }
@@ -107,6 +111,15 @@ func consolePlaceholder(running bool) string {
 		return "/players"
 	}
 	return "The room is asleep: open its page to wake it"
+}
+
+// liveURL resumes the stream after the page's newest line, even when the activity card is hidden.
+func liveURL(roomID string, lines []feed.Line) string {
+	var last int64
+	if len(lines) > 0 {
+		last = lines[len(lines)-1].ID
+	}
+	return "/rooms/" + roomID + "/live?after=" + strconv.FormatInt(last, 10)
 }
 
 func fileURL(roomID, name string) templ.SafeURL {
@@ -218,7 +231,6 @@ templ roomStateTag(state rooms.State) {
 
 templ RoomPage(v RoomView) {
 	@Layout(v.Room.Name) {
-		{{ perSlot, other := splitFiles(v.Files) }}
 		<div class="room-head">
 			if v.Manager {
 				<nav class="crumbs"><a href="/">Rooms</a></nav>
@@ -229,7 +241,7 @@ templ RoomPage(v RoomView) {
 			</h1>
 			<p class="muted">Archipelago { v.Room.APVersion } · seed { v.Room.SeedName }</p>
 		</div>
-		<div class="room-layout">
+		<div class="room-layout" data-live={ liveURL(v.Room.ID, v.Feed) }>
 			<aside class="sidebar">
 				<div class="map">
 					@island(v.Slots, v.States)
@@ -247,72 +259,18 @@ templ RoomPage(v RoomView) {
 				</section>
 			</aside>
 			<div class="room-main">
-				<section class="panel players">
-					<h2>Players</h2>
-					<div class="table-wrap">
-						<table>
-							<thead>
-								<tr><th>#</th><th>Player</th><th>Game</th><th>Status</th><th>Download</th><th><span class="sr-only">Tracker</span></th></tr>
-							</thead>
-							<tbody>
-								for _, s := range v.Slots {
-									{{ st := v.States[s.Slot] }}
-									{{ mine := slices.Contains(v.Mine, s.Slot) }}
-									<tr data-slot={ strconv.Itoa(s.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) } class={ templ.KV("mine", mine) }>
-										<td>{ strconv.Itoa(s.Slot) }</td>
-										<td>
-											{ s.Name }
-											if mine {
-												<span class="you">you</span>
-											}
-										</td>
-										<td>{ s.Game }</td>
-										<td><span class="pstatus">{ stateLabel(st) }</span></td>
-										<td>
-											for _, f := range perSlot[s.Slot] {
-												<a href={ fileURL(v.Room.ID, f.Name) } title={ f.Name } download>Patch</a>
-											}
-										</td>
-										<td class="actions">
-											<form class="claim" method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/claim") }>
-												<input type="hidden" name="slot" value={ strconv.Itoa(s.Slot) }/>
-												<input type="hidden" name="mine" value={ strconv.FormatBool(!mine) }/>
-												<button class="btn btn-quiet btn-sm" type="submit">
-													if mine {
-														Not me
-													} else {
-														That's me
-													}
-												</button>
-											</form>
-											<a class="btn btn-quiet btn-sm" href={ trackerURL(v.Room.ID, s.Slot) }>Tracker</a>
-											if s.Type == "player" {
-												<a class="btn btn-quiet btn-sm" href={ templ.SafeURL(clientURL(v.Room.ID, s.Slot)) }>Client</a>
-											}
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					if len(other) > 0 {
-						<h2 class="other-downloads">Other downloads</h2>
-						<ul class="downloads">
-							for _, f := range other {
-								<li><a href={ fileURL(v.Room.ID, f.Name) } download>{ f.Name }</a></li>
+				for _, id := range v.Cards {
+					switch id {
+						case cards.Players:
+							@playersCard(v)
+						case cards.Activity:
+							@activity(v.Feed)
+						default:
+							if p, ok := v.Panels[id]; ok {
+								@moduleCard(v.Room.ID, p)
 							}
-						</ul>
 					}
-				</section>
-				for _, p := range v.Panels {
-					<section class="panel module-panel" data-src={ "/rooms/" + v.Room.ID + "/panels/" + p.Module.ID }>
-						<h2>{ p.Module.Name }</h2>
-						<div class="module-body">
-							@templ.Raw(p.HTML)
-						</div>
-					</section>
 				}
-			@activity(v.Room.ID, v.Feed)
 			</div>
 		</div>
 		<script src="/static/js/players.js" defer></script>
@@ -320,6 +278,83 @@ templ RoomPage(v RoomView) {
 		<script src="/static/js/live.js" defer></script>
 		<script src="/static/js/panels.js" defer></script>
 	}
+}
+
+templ playersCard(v RoomView) {
+	{{ perSlot, other := splitFiles(v.Files) }}
+	<section class="panel players">
+		<h2>Players</h2>
+		<div class="table-wrap">
+			<table>
+				<thead>
+					<tr><th>#</th><th>Player</th><th>Game</th><th>Status</th><th>Download</th><th><span class="sr-only">Tracker</span></th></tr>
+				</thead>
+				<tbody>
+					for _, s := range v.Slots {
+						{{ st := v.States[s.Slot] }}
+						{{ mine := slices.Contains(v.Mine, s.Slot) }}
+						<tr data-slot={ strconv.Itoa(s.Slot) } data-state={ stateName(st) } data-online={ strconv.FormatBool(st.Online) } class={ templ.KV("mine", mine) }>
+							<td>{ strconv.Itoa(s.Slot) }</td>
+							<td>
+								{ s.Name }
+								if mine {
+									<span class="you">you</span>
+								}
+							</td>
+							<td>{ s.Game }</td>
+							<td><span class="pstatus">{ stateLabel(st) }</span></td>
+							<td>
+								for _, f := range perSlot[s.Slot] {
+									<a href={ fileURL(v.Room.ID, f.Name) } title={ f.Name } download>Patch</a>
+								}
+							</td>
+							<td class="actions">
+								<form class="claim" method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/claim") }>
+									<input type="hidden" name="slot" value={ strconv.Itoa(s.Slot) }/>
+									<input type="hidden" name="mine" value={ strconv.FormatBool(!mine) }/>
+									<button class="btn btn-quiet btn-sm" type="submit">
+										if mine {
+											Not me
+										} else {
+											That's me
+										}
+									</button>
+								</form>
+								<a class="btn btn-quiet btn-sm" href={ trackerURL(v.Room.ID, s.Slot) }>Tracker</a>
+								if s.Type == "player" {
+									<a class="btn btn-quiet btn-sm" href={ templ.SafeURL(clientURL(v.Room.ID, s.Slot)) }>Client</a>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		if len(other) > 0 {
+			<h2 class="other-downloads">Other downloads</h2>
+			<ul class="downloads">
+				for _, f := range other {
+					<li><a href={ fileURL(v.Room.ID, f.Name) } download>{ f.Name }</a></li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ moduleCard(roomID string, p modules.Panel) {
+	<section class="panel module-panel" data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID }>
+		<h2>{ p.Module.Name }</h2>
+		<div class="module-body">
+			@templ.Raw(p.HTML)
+		</div>
+	</section>
+}
+
+templ cardButton(roomID, card, action, label, aria string, disabled bool) {
+	<form method="post" action={ templ.SafeURL("/rooms/" + roomID + "/cards/" + card) }>
+		<input type="hidden" name="action" value={ action }/>
+		<button class="btn btn-quiet btn-sm" type="submit" aria-label={ aria } disabled?={ disabled }>{ label }</button>
+	</form>
 }
 
 templ RoomManage(v ManageView) {
@@ -404,6 +439,31 @@ templ RoomManage(v ManageView) {
 					}
 				</ul>
 			}
+		</section>
+		<section class="panel" id="cards">
+			<h2>Cards</h2>
+			<p class="muted">What the room page shows, top to bottom. Hiding Players also hides the patch, tracker and client links; a hidden module keeps counting.</p>
+			<ul class="module-list">
+				for i, c := range v.Cards {
+					<li>
+						<span class={ templ.KV("muted", c.Hidden) }>
+							<strong>{ c.Name() }</strong>
+							if c.Hidden {
+								hidden
+							}
+						</span>
+						<div class="card-actions">
+							@cardButton(v.Room.ID, c.ID, "up", "↑", "Move "+c.Name()+" up", i == 0)
+							@cardButton(v.Room.ID, c.ID, "down", "↓", "Move "+c.Name()+" down", i == len(v.Cards)-1)
+							if c.Hidden {
+								@cardButton(v.Room.ID, c.ID, "show", "Show", "Show "+c.Name(), false)
+							} else {
+								@cardButton(v.Room.ID, c.ID, "hide", "Hide", "Hide "+c.Name(), false)
+							}
+						</div>
+					</li>
+				}
+			</ul>
 		</section>
 		<section class="panel console">
 			<h2>Console</h2>

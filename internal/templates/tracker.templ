@@ -29,6 +29,14 @@ func ago(t time.Time) string {
 	return strconv.Itoa(int(d.Hours()/24)) + " days ago"
 }
 
+// sortTime is the sort key behind a relative time, which sorts wrong as text.
+func sortTime(t time.Time) string {
+	if t.IsZero() {
+		return "0"
+	}
+	return strconv.FormatInt(t.Unix(), 10)
+}
+
 templ trackerHead(room models.Room, title string, back templ.SafeURL, backLabel string) {
 	<div class="room-head">
 		<nav class="crumbs"><a href={ back }>{ backLabel }</a></nav>
@@ -110,7 +118,13 @@ templ TrackerPage(room models.Room, t tracker.Room) {
 									<td>{ p.Status }</td>
 									<td class="center">{ strconv.Itoa(p.Checked) }/{ strconv.Itoa(p.Total) }</td>
 									<td class="center">{ p.Percent }</td>
-									<td class="center">{ ago(p.LastActivity) }</td>
+									<td class="center" data-sort={ sortTime(p.LastActivity) }>
+										if p.LastActivity.IsZero() {
+											None
+										} else {
+											<time datetime={ p.LastActivity.Format(time.RFC3339) } data-tip>{ ago(p.LastActivity) }</time>
+										}
+									</td>
 								</tr>
 							}
 						</tbody>
@@ -141,7 +155,7 @@ templ PlayerTrackerPage(room models.Room, p tracker.Player) {
 			<div class="tracker-grid">
 				<section class="panel">
 					<h2>Received items</h2>
-					<div class="table-wrap">
+					<div class="table-wrap table-scroll">
 						<table id="received-table">
 							<thead>
 								<tr><th>Item</th><th class="center">Amount</th><th class="center">Last order received</th></tr>
@@ -163,7 +177,7 @@ templ PlayerTrackerPage(room models.Room, p tracker.Player) {
 				</section>
 				<section class="panel">
 					<h2>Locations</h2>
-					<div class="table-wrap">
+					<div class="table-wrap table-scroll">
 						<table id="locations-table">
 							<thead>
 								<tr><th>Location</th><th class="center">Checked</th></tr>
