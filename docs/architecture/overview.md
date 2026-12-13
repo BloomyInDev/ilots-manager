@@ -123,7 +123,7 @@ ABI v1, JSON in, JSON out:
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
 | `transform_bounce` | `{room, slot, bounce}` | `{bounce}` or `{drop: true}` |
-| `on_command` | `{room, slot, command, args}` | `[actions]` |
+| `on_command` | `{room, slot, command, args, now}` | `[actions]` |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
@@ -148,7 +148,7 @@ ABI v1, JSON in, JSON out:
   Webhooks come when a module needs them.
 - `on_tick` runs every `tick` seconds (5 at least) in each awake room that enabled the module, never
   in a sleeping one. `now` is Unix milliseconds. Modules have no wall clock (`time.Now()` is not
-  the real time): event `ts` and tick `now` are the only times they get.
+  the real time): event `ts` and the `now` of `on_tick` and `on_command` are the only times they get.
 - Each call runs in a fresh instance (about 5 ms for a Go module), so state lives in the kv only.
   Calls to one module are serialized and time out after 5 s.
 - `transform_bounce` reshapes a `Bounce` a player sends before MultiServer delivers it, for
@@ -166,11 +166,18 @@ ABI v1, JSON in, JSON out:
 - `modules/deathlink` answers `!deaths` with each player's total, to the sender only.
 - `modules/traps` counts the traps each slot sends and receives: an `ItemSend` whose `item.flags`
   has bit 4 set, stored per `item.player`, `receiving` slot and the name of the event's item part. A
-  trap found in its own world counts as received, not sent.
+  trap found in its own world counts as received, not sent. `!traps` answers the totals to the
+  sender only, without the item-link groups.
 - `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world) as an
   SVG, with the busiest hour below. Its x axis only spans what was recorded: `RoomWake`,
   `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and no line crosses a break.
-  A release or collect sends every remaining location at once, so it shows as a jump.
+  A release or collect sends every remaining location at once, so it shows as a jump. `!checks`
+  answers each player's total to the sender only, highest first.
+- `modules/commands` has no panel, only commands, answered to the sender alone: `!left` (players
+  without their goal, from `room_state`), `!goals`, `!last <player>` and `!session`. A `<player>` is
+  a slot name in any case, never an item-link group. A goal's time counts what `modules/checks`
+  draws, the time the room was awake and recorded. `!last` ignores the checks of a release or a
+  collect, which the server sends for the player.
 - Chat commands: a player types `!name args`. A module declares each command it answers in its
   manifest (`args` is the hint `!help` shows); `on_command` gets the name lowercase and without the
   `!`, `args` the rest of the line trimmed, and `slot` the sender. The proxy takes such a `Say` out of

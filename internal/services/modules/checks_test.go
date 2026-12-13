@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,13 @@ func TestChecksOverTime(t *testing.T) {
 	if got := panel(); !strings.Contains(got, "No checks yet.") {
 		t.Errorf("empty panel = %s", got)
 	}
+	checks := func(want ...string) {
+		t.Helper()
+		if got := h.Command(room.ID, 1, "!checks")(ctx); !slices.Equal(got, want) {
+			t.Errorf("!checks replied %q, want %q", got, want)
+		}
+	}
+	checks("No checks yet.")
 
 	t0 := time.Date(2026, 12, 9, 20, 0, 0, 0, time.UTC)
 	add := func(at time.Duration, typ, payload string) {
@@ -65,6 +73,7 @@ func TestChecksOverTime(t *testing.T) {
 	check(time.Minute, 1)
 	check(2*time.Minute, 1)
 	check(3*time.Minute, 2)
+	checks("Checks in this room: 3", "Alice: 2", "Bob: 1")
 	add(10*time.Minute, "RoomSleep", `{}`)
 	add(5*time.Hour, "RoomWake", `{}`)
 	for range 3 {

@@ -108,12 +108,16 @@ func TestCommandDispatch(t *testing.T) {
 		Slot    int    `json:"slot"`
 		Command string `json:"command"`
 		Args    string `json:"args"`
+		Now     int64  `json:"now"`
 	}
 	if err := json.Unmarshal([]byte(probeKV(t, h, room, "command")), &in); err != nil {
 		t.Fatal(err)
 	}
 	if in.Slot != 2 || in.Command != "ping" || in.Args != "a b" || in.Room.Base != "/rooms/abc/m/probe" || len(in.Room.Slots) != 2 {
 		t.Errorf("on_command got %+v", in)
+	}
+	if d := time.Since(time.UnixMilli(in.Now)); d < 0 || d > time.Minute {
+		t.Errorf("on_command got now %d, %s off", in.Now, d)
 	}
 }
 

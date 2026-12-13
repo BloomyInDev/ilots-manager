@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ func TestTrapCounter(t *testing.T) {
 	if err := database.CreateRoom(room, []models.Slot{
 		{Slot: 1, Name: "Alice", Game: "A", Type: "player"},
 		{Slot: 2, Name: "Bob", Game: "B", Type: "player"},
+		{Slot: 3, Name: "Link", Game: "A", Type: "group"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +54,9 @@ func TestTrapCounter(t *testing.T) {
 	itemSend(t, database, 2, "Ice Trap", 4)
 	itemSend(t, database, 2, "Ice Trap", 4|1)
 	itemSend(t, database, 2, "Hookshot", 1)
+	if h.Command(room.ID, 1, "!traps") != nil {
+		t.Error("!traps answered in a room without the module")
+	}
 	if err := h.Enable(ctx, room, "traps"); err != nil {
 		t.Fatal(err)
 	}
@@ -77,5 +82,11 @@ func TestTrapCounter(t *testing.T) {
 	}
 	if strings.Index(got, "Bob") > strings.Index(got, "Alice") {
 		t.Errorf("not sorted by received:\n%s", got)
+	}
+
+	h.Dispatch(ctx, room, itemSend(t, database, 3, "Ice Trap", 4))
+	replies := h.Command(room.ID, 1, "!traps")(ctx)
+	if want := []string{"Bob: 3 received, 0 sent", "Alice: 1 received, 4 sent"}; !slices.Equal(replies, want) {
+		t.Errorf("!traps replied %q, want %q", replies, want)
 	}
 }

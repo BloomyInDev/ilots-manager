@@ -39,8 +39,9 @@ func save(st state) {
 
 //go:wasmexport manifest
 func manifest() int32 {
-	_ = pdk.OutputJSON(sdk.Manifest{Name: "Trap counter", Version: "1.1.0",
-		Events: []string{"ItemSend"}, Panel: true})
+	_ = pdk.OutputJSON(sdk.Manifest{Name: "Trap counter", Version: "1.2.0",
+		Events: []string{"ItemSend"}, Panel: true,
+		Commands: []sdk.Command{{Name: "traps", Help: "Traps received and sent per player"}}})
 	return 0
 }
 
