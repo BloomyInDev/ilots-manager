@@ -10,3 +10,7 @@ linters:
     # Silences errcheck on unactionable returns (deferred Close, fmt.Print*).
     presets:
       - std-error-handling
+    rules:
+      # It takes //go:wasmexport functions, and all they call, for dead code.
+      - path: ^modules/
+        linters: [unused]
