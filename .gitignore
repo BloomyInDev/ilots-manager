@@ -5,6 +5,7 @@
 *.db-shm
 *.db-wal
 /third_party/.venv/
+/third_party/tinygo-*
 *_templ.go
 /.dev/
 /modules/*.wasm

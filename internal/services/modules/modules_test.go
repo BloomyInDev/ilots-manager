@@ -20,32 +20,46 @@ import (
 var modulesDir, probeDir, dlgroupsDir, trapsDir, checksDir, commandsDir string
 
 func TestMain(m *testing.M) {
-	modulesDir = buildModule("../../../modules/deathlink", "deathlink")
-	probeDir = buildModule("testdata/probe", "probe")
-	dlgroupsDir = buildModule("../../../modules/dlgroups", "dlgroups")
-	trapsDir = buildModule("../../../modules/traps", "traps")
-	checksDir = buildModule("../../../modules/checks", "checks")
-	commandsDir = buildModule("../../../modules/commands", "commands")
-	code := m.Run()
-	_ = os.RemoveAll(modulesDir)
-	_ = os.RemoveAll(probeDir)
-	_ = os.RemoveAll(dlgroupsDir)
-	_ = os.RemoveAll(trapsDir)
-	_ = os.RemoveAll(checksDir)
-	_ = os.RemoveAll(commandsDir)
-	os.Exit(code)
-}
-
-func buildModule(src, name string) string {
-	dir, err := os.MkdirTemp("", "ilots-modules")
+	// The modules as they ship; make rebuilds only those whose sources changed.
+	if out, err := exec.Command("make", "-C", "../../..", "modules").CombinedOutput(); err != nil {
+		panic("make modules: " + string(out))
+	}
+	tmp, err := os.MkdirTemp("", "ilots-modules")
 	if err != nil {
 		panic(err)
 	}
-	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-o", filepath.Join(dir, name+".wasm"), ".")
-	cmd.Dir = src
+	modulesDir = moduleDir(tmp, "deathlink")
+	dlgroupsDir = moduleDir(tmp, "dlgroups")
+	trapsDir = moduleDir(tmp, "traps")
+	checksDir = moduleDir(tmp, "checks")
+	commandsDir = moduleDir(tmp, "commands")
+	probeDir = buildProbe(tmp)
+	code := m.Run()
+	_ = os.RemoveAll(tmp)
+	os.Exit(code)
+}
+
+// moduleDir holds that one module, since Load takes every module of a directory.
+func moduleDir(tmp, name string) string {
+	dir := filepath.Join(tmp, name)
+	wasm, err := filepath.Abs("../../../modules/" + name + ".wasm")
+	if err == nil {
+		err = errors.Join(os.Mkdir(dir, 0o700), os.Symlink(wasm, filepath.Join(dir, name+".wasm")))
+	}
+	if err != nil {
+		panic(err)
+	}
+	return dir
+}
+
+// buildProbe uses plain Go, which is faster to build: the probe only exercises the host.
+func buildProbe(tmp string) string {
+	dir := filepath.Join(tmp, "probe")
+	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-o", filepath.Join(dir, "probe.wasm"), ".")
+	cmd.Dir = "testdata/probe"
 	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		panic("build the " + name + " module: " + string(out))
+		panic("build the probe module: " + string(out))
 	}
 	return dir
 }

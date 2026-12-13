@@ -7,5 +7,6 @@ data
 .dev
 ilots.yaml
 third_party/.venv
+third_party/tinygo-*
 **/*_templ.go
 modules/*.wasm

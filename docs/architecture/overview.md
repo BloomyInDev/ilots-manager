@@ -109,7 +109,8 @@ at startup; the file name is the module's id. The owner turns modules on per roo
 Extism config (`pdk.GetConfig`), and `modules.timeout` bounds each call.
 
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
-plain Go (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`, exports marked `//go:wasmexport`).
+TinyGo (`-target=wasip1 -buildmode=c-shared`, exports marked `//go:wasmexport`), pinned in the Makefile
+and the Dockerfile: plain Go's modules are five times larger, two to three times slower per call.
 They import `modules/sdk` (through a `replace ../sdk`), which holds the ABI types below and wraps
 the host functions; the exports themselves stay in each module's `main` package.
 Modules render their HTML with templ, at the root `go.mod`'s version: generator and runtime must match.
@@ -150,7 +151,7 @@ ABI v1, JSON in, JSON out:
 - `on_tick` runs every `tick` seconds (5 at least) in each awake room that enabled the module, never
   in a sleeping one. `now` is Unix milliseconds. Modules have no wall clock (`time.Now()` is not
   the real time): event `ts` and the `now` of `on_tick` and `on_command` are the only times they get.
-- Each call runs in a fresh instance (about 5 ms for a Go module), so state lives in the kv only.
+- Each call runs in a fresh instance (2 to 5 ms for a small one), so state lives in the kv only.
   Calls to one module are serialized and time out after 5 s.
 - `transform_bounce` reshapes a `Bounce` a player sends before MultiServer delivers it, for
   instance by adding `slots` and `"operator": "and"` to keep a DeathLink inside a group. The proxy

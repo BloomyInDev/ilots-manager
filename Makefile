@@ -11,6 +11,18 @@ AP_PYTHON := 3.13
 AP_DIR := third_party/archipelago
 AP_VENV := third_party/.venv
 
+# Builds the modules: plain Go's are five times larger and take more server memory and time per call.
+# Raise the version in the Dockerfile too.
+TINYGO_VERSION := 0.45.0
+TINYGO_ARCH := $(if $(filter aarch64 arm64,$(shell uname -m)),arm64,amd64)
+TINYGO_SHA256_amd64 := a8557e525b8b125b02ca52b6ece5ec3bd9bda8e6d9a04321a3b3a9c5c82bc8a8
+TINYGO_SHA256_arm64 := 20884c786bd891a6dc7f195d9fd71ddf2a9554039a039d9d5b986667cfb81576
+TINYGO_DIR := third_party/tinygo-$(TINYGO_VERSION)
+TINYGO := $(TINYGO_DIR)/bin/tinygo
+
+MODULES := $(patsubst %/,%.wasm,$(filter-out modules/sdk/,$(wildcard modules/*/)))
+SDK_SOURCES := $(wildcard modules/sdk/*.go modules/sdk/*/*.go modules/sdk/go.*)
+
 # make dev keeps its database, rooms and demo seed here, apart from make run's data/.
 DEV_DIR := .dev
 DEV_USER := dev
@@ -30,11 +42,18 @@ build: generate
 
 ## modules: each modules/<name>/ Go module -> modules/<name>.wasm, which the server loads at startup;
 ## modules/sdk is the library they share, not a module
-modules: generate
-	for dir in modules/*/; do \
-		[ "$$dir" = modules/sdk/ ] && continue; \
-		(cd $$dir && GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o ../$$(basename $$dir).wasm .) || exit 1; \
-	done
+modules: $(MODULES)
+
+# A module takes about 30 s, so only those whose sources changed are rebuilt.
+.SECONDEXPANSION:
+modules/%.wasm: $$(wildcard modules/$$*/*.go modules/$$*/*.templ modules/$$*/go.*) $(SDK_SOURCES) Makefile | generate $(TINYGO)
+	cd modules/$* && $(CURDIR)/$(TINYGO) build -target=wasip1 -buildmode=c-shared -no-debug -o ../$*.wasm .
+
+$(TINYGO):
+	mkdir -p $(TINYGO_DIR)
+	curl -fL -o $(TINYGO_DIR).tar.gz https://github.com/tinygo-org/tinygo/releases/download/v$(TINYGO_VERSION)/tinygo$(TINYGO_VERSION).linux-$(TINYGO_ARCH).tar.gz
+	echo '$(TINYGO_SHA256_$(TINYGO_ARCH))  $(TINYGO_DIR).tar.gz' | sha256sum -c
+	tar -xzf $(TINYGO_DIR).tar.gz --strip-components=1 -m -C $(TINYGO_DIR)
 
 ## run: build and run the binary
 run: build modules

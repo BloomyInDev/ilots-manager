@@ -1,5 +1,5 @@
-// Package render is apart from sdk so that a module without HTML does not link templ: it adds about
-// 3 MB of WASM and 25 MB of server memory.
+// Package render is apart from sdk so that a module without HTML does not link templ, a quarter of
+// the WASM of one that does.
 package render
 
 import (

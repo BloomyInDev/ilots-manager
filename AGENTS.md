@@ -40,7 +40,7 @@ reader make a wrong change? If they would just have to read the code, delete it.
 make generate # templ -> *_templ.go; gitignored, so a fresh checkout needs it first
 make build    # generate + CGO_ENABLED=0 go build -> bin/ilots-manager
 make run      # build + run
-make modules  # modules/<name>/ -> modules/<name>.wasm (plain Go, wasip1); run and dev build them first
+make modules  # modules/<name>/ -> modules/<name>.wasm (TinyGo, fetched on first use, 190 MB); run, dev and the tests build the changed ones first
 make dev      # go tool air with tools/dev/ilots.yaml (127.0.0.1:8080, data in .dev/), admin account dev/dev
 make dev-room # upload a demo 4-player room to the running make dev (generates the seed once)
 make test     # go test ./...

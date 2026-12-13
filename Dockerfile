@@ -5,6 +5,8 @@ ARG GO_IMAGE=golang:1.27.4-alpine3.23
 ARG PYTHON_IMAGE=python:3.13-alpine3.23
 
 FROM ${GO_IMAGE} AS go
+# Same version as the Makefile's.
+COPY --from=tinygo/tinygo:0.45.0 /usr/local/tinygo /usr/local/tinygo
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -14,7 +16,7 @@ RUN go tool templ generate \
 	&& mkdir -p /out/modules \
 	&& for dir in modules/*/; do \
 		[ "$dir" = modules/sdk/ ] && continue; \
-		(cd "$dir" && GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o "/out/modules/$(basename "$dir").wasm" .) || exit 1; \
+		(cd "$dir" && /usr/local/tinygo/bin/tinygo build -target=wasip1 -buildmode=c-shared -no-debug -o "/out/modules/$(basename "$dir").wasm" .) || exit 1; \
 	done
 
 FROM ${PYTHON_IMAGE} AS python
