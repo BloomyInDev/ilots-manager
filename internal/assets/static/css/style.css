@@ -897,12 +897,14 @@ tfoot td {
 	word-break: break-word;
 }
 
-.console-form {
+.console-form,
+.client-form {
 	display: flex;
 	gap: 0.5rem;
 }
 
-.console-form input {
+.console-form input,
+.client-form input {
 	flex: 1;
 	min-width: 0;
 	font-family: var(--mono);
@@ -1160,4 +1162,112 @@ td .sub,
 
 .panel form.stack {
 	max-width: 24rem;
+}
+
+main:has(.client-layout),
+body:has(.client-layout) .topbar-inner {
+	max-width: none;
+	padding-left: 1.5rem;
+	padding-right: 1.5rem;
+}
+
+.client-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) clamp(20rem, 28vw, 30rem);
+	gap: 1.5rem;
+	align-items: start;
+}
+
+.client-main .client-log {
+	height: 60vh;
+	max-height: none;
+	margin: 0.75rem 0;
+}
+
+.client-wake {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.client-wake .hint {
+	margin: 0;
+}
+
+.client-hints {
+	position: sticky;
+	top: 1rem;
+}
+
+.client-hints h2 {
+	margin-bottom: 0.5rem;
+}
+
+.hint-points {
+	margin: 0;
+	font-size: 1.125rem;
+}
+
+.client-hints .pick-search {
+	width: 100%;
+	margin: 0.75rem 0 0.5rem;
+	font: inherit;
+	padding: 0.375rem 0.625rem;
+	color: var(--text);
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+}
+
+.client-picks {
+	max-height: 55vh;
+	overflow-y: auto;
+}
+
+.client-picks h3 {
+	margin: 0.75rem 0 0.25rem;
+	font-size: 0.875rem;
+}
+
+.pick-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	font-size: 0.875rem;
+}
+
+.pick {
+	display: flex;
+	gap: 0.5rem;
+	align-items: baseline;
+	width: 100%;
+	padding: 0.25rem 0.375rem;
+	font: inherit;
+	color: inherit;
+	text-align: left;
+	background: none;
+	border: 0;
+	border-radius: var(--radius);
+	cursor: pointer;
+}
+
+.pick:hover,
+.pick:focus-visible {
+	background: var(--bg);
+}
+
+.pick .hinted {
+	margin-left: auto;
+	font-size: 0.75rem;
+	color: var(--accent);
+}
+
+@media (max-width: 64rem) {
+	.client-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.client-hints {
+		position: static;
+	}
 }

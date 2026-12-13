@@ -168,6 +168,9 @@ func (s *Service) State(id string) State {
 
 func (s *Service) Ready(id string) bool { return s.State(id) == Running }
 
+// Port is the running room's private port, for clients of our own.
+func (s *Service) Port(id string) (int, bool) { return s.Runner.Port(id) }
+
 // WakeFailed is true when the last WakeAsync of the room failed.
 func (s *Service) WakeFailed(id string) bool {
 	s.mu.Lock()
