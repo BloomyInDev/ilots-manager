@@ -7,9 +7,15 @@
 	tip.hidden = true;
 	let current = null;
 
+	// A <time> with an empty data-tip shows its date in the reader's own timezone.
+	function text(el) {
+		if (el.dataset.tip || !el.dateTime) return el.dataset.tip;
+		return new Date(el.dateTime).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+	}
+
 	function show(el) {
 		current = el;
-		tip.textContent = el.dataset.tip;
+		tip.textContent = text(el);
 		tip.hidden = false;
 		if (!tip.isConnected) document.body.append(tip);
 		const r = el.getBoundingClientRect();
