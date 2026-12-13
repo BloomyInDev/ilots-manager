@@ -171,7 +171,8 @@ ABI v1, JSON in, JSON out:
 - `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world) as an
   SVG, with the busiest hour below. Its x axis only spans what was recorded: `RoomWake`,
   `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and no line crosses a break.
-  A release or collect sends every remaining location at once, so it shows as a jump.
+  A release or collect sends every remaining location at once, so it shows as a jump. `!checks`
+  answers each player's total to the sender only, highest first.
 - Chat commands: a player types `!name args`. A module declares each command it answers in its
   manifest (`args` is the hint `!help` shows); `on_command` gets the name lowercase and without the
   `!`, `args` the rest of the line trimmed, and `slot` the sender. The proxy takes such a `Say` out of

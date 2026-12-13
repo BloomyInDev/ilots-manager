@@ -97,8 +97,9 @@ func (st *state) seen(t int64) {
 
 //go:wasmexport manifest
 func manifest() int32 {
-	_ = pdk.OutputJSON(sdk.Manifest{Name: "Checks over time", Version: "1.0.0",
-		Events: []string{"ItemSend", "RoomWake", "RoomSleep", "ObserverGap"}, Panel: true, Tick: 30})
+	_ = pdk.OutputJSON(sdk.Manifest{Name: "Checks over time", Version: "1.1.0",
+		Events: []string{"ItemSend", "RoomWake", "RoomSleep", "ObserverGap"}, Panel: true, Tick: 30,
+		Commands: []sdk.Command{{Name: "checks", Help: "Checks per player"}}})
 	return 0
 }
 
