@@ -90,8 +90,12 @@ Connects to its room like a tracker client:
 - The room page follows `/rooms/{id}/live`, a server-sent event stream: `feed` events carry new
   activity lines (their `id` is the last event's, so a reconnect resumes), `status` events who is
   online and the room's state (asleep, starting, running) with its connect box rendered. `internal/services/live` wakes each stream when its room
-  logs an event, someone's presence changes, or the room starts or stops. Module boxes are not
-  in the stream: the page fetches each again from `/rooms/{id}/panels/{module}` every 15 s.
+  logs an event, someone's presence changes, or the room starts or stops.
+- A `tiles` event lists the modules whose box changed, without its HTML, since a panel is rendered
+  per viewer: the page fetches it from `/rooms/{id}/panels/{module}`, at most every 3 s per box. A
+  `kv_set` is what marks a box changed, except during a replay or from `panel` itself; so is the end
+  of the replay. Nothing is resent: the page fetches every box each time the stream opens. A panel
+  that shows only `room_state` would not refresh by itself.
 - The page's cards are Players, Activity, then one per enabled module with a panel. A manager reorders
   or hides them per room on the manage page (`internal/services/cards`). Hiding is display only: the
   module keeps running, its routes stay open, and `/live` still carries the feed.

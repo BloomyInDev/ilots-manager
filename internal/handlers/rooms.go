@@ -456,7 +456,7 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 	render(w, r, resp.Status, templates.ModulePage(room, m.Name, resp.HTML))
 }
 
-// modulePanel renders one module's box again, for the room page's polling.
+// modulePanel renders one module's box again, for a room page told it changed.
 func (h *Handlers) modulePanel(w http.ResponseWriter, r *http.Request) {
 	room, slots, ok := h.loadRoom(w, r)
 	if !ok {

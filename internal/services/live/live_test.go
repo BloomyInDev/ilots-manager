@@ -1,22 +1,25 @@
 package live
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestNotifyCoalesces(t *testing.T) {
 	h := New()
-	ch, cancel := h.Subscribe("a")
+	sub, cancel := h.Subscribe("a")
 	other, cancelOther := h.Subscribe("b")
 	defer cancelOther()
 	h.Notify("a")
 	h.Notify("a")
-	<-ch
+	<-sub.C
 	select {
-	case <-ch:
+	case <-sub.C:
 		t.Error("two notifications before a read gave two signals")
 	default:
 	}
 	select {
-	case <-other:
+	case <-other.C:
 		t.Error("another room's page was notified")
 	default:
 	}
@@ -28,4 +31,21 @@ func TestNotifyCoalesces(t *testing.T) {
 	h.Close()
 	h.Close()
 	<-h.Done()
+}
+
+func TestTileChanged(t *testing.T) {
+	h := New()
+	sub, cancel := h.Subscribe("a")
+	defer cancel()
+	for _, m := range []string{"traps", "checks", "traps"} {
+		h.TileChanged("a", m)
+	}
+	h.TileChanged("b", "other")
+	<-sub.C
+	if got := sub.Tiles(); !slices.Equal(got, []string{"checks", "traps"}) {
+		t.Errorf("changed tiles = %v", got)
+	}
+	if got := sub.Tiles(); len(got) != 0 {
+		t.Errorf("tiles given twice: %v", got)
+	}
 }

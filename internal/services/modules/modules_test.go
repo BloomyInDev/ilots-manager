@@ -289,6 +289,24 @@ func TestTick(t *testing.T) {
 	}
 }
 
+func TestTileChanged(t *testing.T) {
+	h, database, room, _ := setupProbe(t, nil)
+	var changed []string
+	h.TileChanged = func(roomID, module string) { changed = append(changed, roomID+"/"+module) }
+	h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
+	if len(changed) != 1 || changed[0] != "abc/probe" {
+		t.Errorf("an event the module stored changed %v", changed)
+	}
+	addEvent(t, database, "ItemSend", `{}`)
+	changed = nil
+	if err := h.Enable(context.Background(), room, "probe"); err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 {
+		t.Errorf("a replay should change the tile once, at its end: %v", changed)
+	}
+}
+
 func TestRoomState(t *testing.T) {
 	h, _, room, _ := setupProbe(t, nil)
 	h.Running = func(string) bool { return true }

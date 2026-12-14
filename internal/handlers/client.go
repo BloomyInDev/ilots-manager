@@ -112,7 +112,7 @@ func (h *Handlers) clientStream(w http.ResponseWriter, r *http.Request) {
 			s.send("status", templates.ClientLost(), "")
 			retry = time.After(clientRetry)
 		}
-		if s.err != nil || !h.waitClient(s, changes, retry, room.ID) {
+		if s.err != nil || !h.waitClient(s, changes.C, retry, room.ID) {
 			return
 		}
 		retry = nil

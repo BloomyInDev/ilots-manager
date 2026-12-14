@@ -107,6 +107,8 @@ type Host struct {
 	DB *db.DB
 	// Say types a chat line in a running room; false when it sleeps.
 	Say func(roomID, text string) bool
+	// TileChanged says the box of a module in a room would now render differently.
+	TileChanged func(roomID, module string)
 	// Timeout bounds one export call, so a looping module cannot stall the observer.
 	Timeout time.Duration
 	// Settings is each module's configuration by ID, handed to it as Extism config.
@@ -216,7 +218,13 @@ func (r roomInfo) For(module string) Room {
 
 type scopeKey struct{}
 
-type scope struct{ module, room string }
+type scope struct {
+	module, room string
+	// quiet drops the tile updates of a replay, and of a panel, which would otherwise ask for itself again.
+	quiet bool
+}
+
+type replayKey struct{}
 
 // Load compiles every *.wasm in dir; a missing dir means no modules.
 func (h *Host) Load(ctx context.Context, dir string) error {
@@ -349,7 +357,8 @@ func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]
 	if m.compiled == nil {
 		return nil, errClosed
 	}
-	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID})
+	replay, _ := ctx.Value(replayKey{}).(bool)
+	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID, quiet: replay || export == "panel"})
 	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
 	if err != nil {
 		return nil, err
@@ -392,6 +401,10 @@ func (h *Host) hostFunctions() []extism.HostFunction {
 			}
 			if err := h.DB.KVSet(sc.module, sc.room, key, value); err != nil {
 				slog.Error("module kv_set", "module", sc.module, "room", sc.room, "err", err)
+				return
+			}
+			if !sc.quiet {
+				h.tileChanged(sc.room, sc.module)
 			}
 		}, []extism.ValueType{extism.ValueTypePTR, extism.ValueTypePTR}, nil)
 	roomState := extism.NewHostFunctionWithStack("room_state",
@@ -401,6 +414,12 @@ func (h *Host) hostFunctions() []extism.HostFunction {
 			stack[0], _ = p.WriteBytes(data)
 		}, nil, []extism.ValueType{extism.ValueTypePTR})
 	return []extism.HostFunction{kvGet, kvSet, roomState}
+}
+
+func (h *Host) tileChanged(roomID, module string) {
+	if m, err := h.module(module); err == nil && m.Panel && h.TileChanged != nil {
+		h.TileChanged(roomID, module)
+	}
 }
 
 type eventInput struct {
@@ -578,6 +597,7 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	if err := h.DB.KVClear(m.ID, room.ID); err != nil {
 		return err
 	}
+	ctx = context.WithValue(ctx, replayKey{}, true)
 	info := h.roomInfo(room)
 	for after := int64(0); ; {
 		events, err := h.DB.EventsFrom(room.ID, after, replayPage)
@@ -594,7 +614,11 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 		}
 		after = events[len(events)-1].ID
 	}
-	return h.DB.EnableModule(room.ID, m.ID)
+	if err := h.DB.EnableModule(room.ID, m.ID); err != nil {
+		return err
+	}
+	h.tileChanged(room.ID, m.ID)
+	return nil
 }
 
 // EnableDefaults turns on the modules enabled by default, for a room just created.

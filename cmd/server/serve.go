@@ -92,6 +92,7 @@ func serve(cfg config.Config) error {
 	}
 	defer mods.Close(context.Background())
 	hub := live.New()
+	mods.TileChanged = hub.TileChanged
 	var obs *observer.Observer
 	stats := metrics.New(metrics.Sources{
 		Rooms: func() (int, error) {

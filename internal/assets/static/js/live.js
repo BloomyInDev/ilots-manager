@@ -1,4 +1,5 @@
-// Follows the room's stream: appends new activity lines and keeps each player's status fresh.
+// Follows the room's stream: appends new activity lines, keeps each player's status fresh and tells
+// panels.js which module boxes changed.
 (function () {
 	var list = document.querySelector(".feed");
 	var root = document.querySelector(".room-layout");
@@ -18,11 +19,17 @@
 		var source = new EventSource(url);
 		source.addEventListener("feed", onFeed);
 		source.addEventListener("status", onStatus);
+		source.addEventListener("open", function () { tiles(null); });
+		source.addEventListener("tiles", function (e) { tiles(JSON.parse(e.data)); });
 		// A dropped stream reopens by itself, but not one answered with an error, such as a proxy's
 		// 502 during a restart.
 		source.addEventListener("error", function () {
 			if (source.readyState === EventSource.CLOSED) setTimeout(open, 10000);
 		});
+	}
+
+	function tiles(changed) {
+		document.dispatchEvent(new CustomEvent("live:tiles", { detail: changed }));
 	}
 
 	function onFeed(e) {

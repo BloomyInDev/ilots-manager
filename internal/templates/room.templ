@@ -342,7 +342,7 @@ templ playersCard(v RoomView) {
 }
 
 templ moduleCard(roomID string, p modules.Panel) {
-	<section class="panel module-panel" data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID }>
+	<section class="panel module-panel" data-module={ p.Module.ID } data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID }>
 		<h2>{ p.Module.Name }</h2>
 		<div class="module-body">
 			@templ.Raw(p.HTML)
