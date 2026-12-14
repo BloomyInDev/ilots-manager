@@ -114,6 +114,12 @@ at startup; the file name is the module's id. The owner turns modules on per roo
 `modules.enabled_by_default` start on in new rooms. `modules.settings.<id>` reaches the module as
 Extism config (`pdk.GetConfig`), and `modules.timeout` bounds each call.
 
+Compiling the modules to native code is most of a start (5 s for six), so wazero keeps the result in
+`paths.data`'s `cache/modules`, found again by the module's content, the wazero version and the CPU.
+Nothing prunes it (about 9 MB per changed module); deleting it only costs a slower start. When the
+cache fails, the module is compiled without it. The server runs the code in that folder as is, so only
+its own user may write there.
+
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
 TinyGo (`-target=wasip1 -buildmode=c-shared`, exports marked `//go:wasmexport`), pinned in the Makefile
 and the Dockerfile: plain Go's modules are five times larger, two to three times slower per call.
@@ -126,7 +132,8 @@ ABI v1, JSON in, JSON out:
 | Export | Input | Output |
 |---|---|---|
 | `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}], scripts: [files]}` |
-| `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
+| `on_event` | `{room, event: {id, ts, type, payload, text, parts}}` | `[actions]` |
+| `replay` | `{room, events: [event]}`, oldest first | none; required when `events` is not empty |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}`, or `{status, content_type, body}` sent without the page around it |
@@ -226,8 +233,13 @@ ABI v1, JSON in, JSON out:
   room as chat.
 - `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
   their calls, failures and average call time since startup, and each one's last 20 failures.
-- Turning a module on clears its kv for the room and replays the room's whole event log to it
-  with `replay: true`; actions returned during a replay are dropped.
+- Turning a module on clears its kv for the room, then hands it the room's log, only the types it
+  asks for, through `replay`: one call per 500 logged events, so that it loads and saves its state
+  once per batch and not once per event (2000 events in `checks`: 0.3 s, against 15 s one by one).
+  `on_event` only ever gets live events. The module stays off until the replay ends, and when it fails.
+  Events the room logs meanwhile wait for it, for every module of the room, and each reaches the
+  module once: one the replay already read is not handed to `on_event`, so a death logged right then
+  is counted but not announced.
 
 ### Web client
 

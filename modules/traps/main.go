@@ -45,13 +45,8 @@ func manifest() int32 {
 	return 0
 }
 
-//go:wasmexport on_event
-func onEvent() int32 {
-	var in sdk.EventInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
-	}
+// add counts ev if it sent a trap, and says whether it did.
+func (st state) add(ev sdk.Event) bool {
 	var p struct {
 		Receiving int `json:"receiving"`
 		Item      struct {
@@ -59,26 +54,53 @@ func onEvent() int32 {
 			Flags  int `json:"flags"`
 		} `json:"item"`
 	}
-	_ = json.Unmarshal(in.Event.Payload, &p)
-	if p.Item.Flags&flagTrap != 0 {
-		name := "Unknown trap"
-		for _, part := range in.Event.Parts {
-			if strings.HasPrefix(part.Class, "item") {
-				name = part.Text
-				break
-			}
+	_ = json.Unmarshal(ev.Payload, &p)
+	if p.Item.Flags&flagTrap == 0 {
+		return false
+	}
+	name := "Unknown trap"
+	for _, part := range ev.Parts {
+		if strings.HasPrefix(part.Class, "item") {
+			name = part.Text
+			break
 		}
-		st := load()
-		if st[p.Item.Player] == nil {
-			st[p.Item.Player] = map[int]map[string]int{}
-		}
-		if st[p.Item.Player][p.Receiving] == nil {
-			st[p.Item.Player][p.Receiving] = map[string]int{}
-		}
-		st[p.Item.Player][p.Receiving][name]++
+	}
+	if st[p.Item.Player] == nil {
+		st[p.Item.Player] = map[int]map[string]int{}
+	}
+	if st[p.Item.Player][p.Receiving] == nil {
+		st[p.Item.Player][p.Receiving] = map[string]int{}
+	}
+	st[p.Item.Player][p.Receiving][name]++
+	return true
+}
+
+//go:wasmexport on_event
+func onEvent() int32 {
+	var in sdk.EventInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	if st := load(); st.add(in.Event) {
 		save(st)
 	}
 	_ = pdk.OutputJSON([]sdk.Action{})
+	return 0
+}
+
+//go:wasmexport replay
+func replay() int32 {
+	var in sdk.ReplayInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	st := load()
+	for _, ev := range in.Events {
+		st.add(ev)
+	}
+	save(st)
 	return 0
 }
 

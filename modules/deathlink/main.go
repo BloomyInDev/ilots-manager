@@ -52,6 +52,24 @@ func manifest() int32 {
 	return 0
 }
 
+// add counts the death in ev and returns who died.
+func (st *state) add(ev sdk.Event) string {
+	var p struct {
+		Data struct {
+			Source string `json:"source"`
+			Cause  string `json:"cause"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	source := cmp.Or(p.Data.Source, "Someone")
+	st.Counts[source]++
+	st.History = append(st.History, death{Time: ev.Time, Source: source, Cause: p.Data.Cause})
+	if n := len(st.History); n > historySize {
+		st.History = st.History[n-historySize:]
+	}
+	return source
+}
+
 //go:wasmexport on_event
 func onEvent() int32 {
 	var in sdk.EventInput
@@ -59,32 +77,30 @@ func onEvent() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	var p struct {
-		Data struct {
-			Source string `json:"source"`
-			Cause  string `json:"cause"`
-		} `json:"data"`
-	}
-	_ = json.Unmarshal(in.Event.Payload, &p)
-	source := cmp.Or(p.Data.Source, "Someone")
-
 	st := load()
-	st.Counts[source]++
-	st.History = append(st.History, death{Time: in.Event.Time, Source: source, Cause: p.Data.Cause})
-	if n := len(st.History); n > historySize {
-		st.History = st.History[n-historySize:]
-	}
+	source := st.add(in.Event)
 	save(st)
 
-	actions := []sdk.Action{}
-	if !in.Replay {
-		total := 0
-		for _, n := range st.Counts {
-			total += n
-		}
-		actions = append(actions, sdk.Say(fmt.Sprintf("%s's %s death (%d in this room)", source, ordinal(st.Counts[source]), total)))
+	total := 0
+	for _, n := range st.Counts {
+		total += n
 	}
-	_ = pdk.OutputJSON(actions)
+	_ = pdk.OutputJSON([]sdk.Action{sdk.Say(fmt.Sprintf("%s's %s death (%d in this room)", source, ordinal(st.Counts[source]), total))})
+	return 0
+}
+
+//go:wasmexport replay
+func replay() int32 {
+	var in sdk.ReplayInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	st := load()
+	for _, ev := range in.Events {
+		st.add(ev)
+	}
+	save(st)
 	return 0
 }
 

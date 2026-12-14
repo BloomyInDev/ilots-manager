@@ -101,6 +101,8 @@ func (c Config) DBPath() string { return filepath.Join(c.Paths.Data, "ilots.db")
 
 func (c Config) RoomsDir() string { return filepath.Join(c.Paths.Data, "rooms") }
 
+func (c Config) ModuleCacheDir() string { return filepath.Join(c.Paths.Data, "cache", "modules") }
+
 // Setting is one setting as `config print` shows it.
 type Setting struct {
 	Key    string

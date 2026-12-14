@@ -78,7 +78,8 @@ func serve(cfg config.Config) error {
 	}
 	mods := &modules.Host{DB: database, Say: run.Command, Running: run.Running, Timeout: cfg.Modules.Timeout,
 		Settings: cfg.Modules.Settings, EnabledByDefault: cfg.Modules.EnabledByDefault,
-		BounceTimeout: cfg.Modules.BounceTimeout, BounceFailure: bounceFailure}
+		BounceTimeout: cfg.Modules.BounceTimeout, BounceFailure: bounceFailure,
+		CacheDir: cfg.ModuleCacheDir()}
 	exporter := apexport.Exporter{Python: cfg.Paths.Python, Archipelago: cfg.Paths.Archipelago}
 	upstream, err := exporter.Commands(context.Background())
 	if err != nil {

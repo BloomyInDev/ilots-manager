@@ -24,7 +24,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
-// replayPage is how many events an enable replays per DB read.
+// replayPage is how many events an enable reads, and hands to replay, at a time.
 const replayPage = 500
 
 var ErrNoSuchModule = errors.New("no such module")
@@ -118,6 +118,8 @@ type Host struct {
 	Send func(roomID, module string, data json.RawMessage)
 	// Timeout bounds one export call, so a looping module cannot stall the observer.
 	Timeout time.Duration
+	// CacheDir keeps the modules' native code between starts; empty compiles them on each.
+	CacheDir string
 	// Settings is each module's configuration by ID, handed to it as Extism config.
 	Settings map[string]map[string]string
 	// EnabledByDefault lists the modules EnableDefaults turns on.
@@ -138,10 +140,25 @@ type Host struct {
 	Upstream []Command
 
 	modules []*Module
+	// feeds is each room's *roomFeed by room ID.
+	feeds sync.Map
 	// closed stops Dispatch once Close has run: rooms still log their sleep during shutdown.
 	closed atomic.Bool
 	stop   context.CancelFunc
 	ticks  sync.WaitGroup
+}
+
+// roomFeed makes each event reach a module once, from its replay or live: a replay holds mu, so
+// events logged meanwhile wait in Dispatch.
+type roomFeed struct {
+	mu sync.Mutex
+	// replayed is the last event ID each module's replay covered.
+	replayed map[string]int64
+}
+
+func (h *Host) roomFeed(roomID string) *roomFeed {
+	f, _ := h.feeds.LoadOrStore(roomID, &roomFeed{replayed: map[string]int64{}})
+	return f.(*roomFeed)
 }
 
 // Room is what a module is told about the room it runs for.
@@ -252,8 +269,6 @@ type scope struct {
 	quiet bool
 }
 
-type replayKey struct{}
-
 // Load compiles every *.wasm in dir; a missing dir means no modules.
 func (h *Host) Load(ctx context.Context, dir string) error {
 	paths, err := filepath.Glob(filepath.Join(dir, "*.wasm"))
@@ -308,9 +323,7 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 	id := strings.TrimSuffix(filepath.Base(path), ".wasm")
 	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: data}},
 		Timeout: uint64(h.Timeout.Milliseconds()), Config: h.Settings[id]}
-	compiled, err := extism.NewCompiledPlugin(ctx, manifest,
-		extism.PluginConfig{EnableWasi: true, RuntimeConfig: wazero.NewRuntimeConfig().WithCloseOnContextDone(true)},
-		h.hostFunctions())
+	compiled, err := h.native(ctx, manifest)
 	if err != nil {
 		return nil, err
 	}
@@ -322,6 +335,16 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 	if err != nil {
 		_ = compiled.Close(ctx)
 		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	if len(m.Events) > 0 {
+		ok, err := m.exports(ctx, "replay")
+		if err == nil && !ok {
+			err = errors.New("it asks for events but does not export replay")
+		}
+		if err != nil {
+			_ = compiled.Close(ctx)
+			return nil, err
+		}
 	}
 	if err := m.loadAssets(ctx); err != nil {
 		_ = compiled.Close(ctx)
@@ -341,6 +364,27 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		m.Tick = minTick
 	}
 	return m, nil
+}
+
+// native compiles a module, through the cache when it can: wazero fails on a damaged entry or a full
+// disk, which must not keep the server from starting.
+func (h *Host) native(ctx context.Context, manifest extism.Manifest) (*extism.CompiledPlugin, error) {
+	runtime := wazero.NewRuntimeConfig().WithCloseOnContextDone(true)
+	if h.CacheDir != "" {
+		// One per module: modules sharing a cache also share their compiled code in memory, so closing
+		// one could break another.
+		cache, err := wazero.NewCompilationCacheWithDir(h.CacheDir)
+		if err == nil {
+			var compiled *extism.CompiledPlugin
+			compiled, err = extism.NewCompiledPlugin(ctx, manifest,
+				extism.PluginConfig{EnableWasi: true, RuntimeConfig: runtime.WithCompilationCache(cache)}, h.hostFunctions())
+			if err == nil {
+				return compiled, nil
+			}
+		}
+		slog.Warn("module compiled without its cache; deleting the folder is safe", "dir", h.CacheDir, "err", err)
+	}
+	return extism.NewCompiledPlugin(ctx, manifest, extism.PluginConfig{EnableWasi: true, RuntimeConfig: runtime}, h.hostFunctions())
 }
 
 func (h *Host) Close(ctx context.Context) {
@@ -370,6 +414,15 @@ func (h *Host) module(id string) (*Module, error) {
 	return nil, ErrNoSuchModule
 }
 
+func (m *Module) exports(ctx context.Context, name string) (bool, error) {
+	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = plugin.Close(ctx) }()
+	return plugin.FunctionExists(name), nil
+}
+
 // call runs one export in a fresh instance: module memory never carries state from room to room.
 func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]byte, error) {
 	var data []byte
@@ -389,8 +442,7 @@ func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]
 	if m.compiled == nil {
 		return nil, errClosed
 	}
-	replay, _ := ctx.Value(replayKey{}).(bool)
-	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID, quiet: replay || export == "panel"})
+	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID, quiet: export == "replay" || export == "panel"})
 	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
 	if err != nil {
 		return nil, err
@@ -469,9 +521,13 @@ func (h *Host) tileChanged(roomID, module string) {
 }
 
 type eventInput struct {
-	Room   Room  `json:"room"`
-	Event  event `json:"event"`
-	Replay bool  `json:"replay"`
+	Room  Room  `json:"room"`
+	Event event `json:"event"`
+}
+
+type replayInput struct {
+	Room   Room    `json:"room"`
+	Events []event `json:"events"`
 }
 
 type event struct {
@@ -511,6 +567,9 @@ func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) 
 	if h.closed.Load() {
 		return
 	}
+	f := h.roomFeed(room.ID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	enabled, err := h.DB.EnabledModules(room.ID)
 	if err != nil {
 		slog.Error("modules of room", "room", room.ID, "err", err)
@@ -519,27 +578,24 @@ func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) 
 	var info *roomInfo
 	var e event
 	for _, m := range h.modules {
-		if slices.Contains(enabled, m.ID) && slices.Contains(m.Events, ev.Type) {
+		if slices.Contains(enabled, m.ID) && slices.Contains(m.Events, ev.Type) && ev.ID > f.replayed[m.ID] {
 			if info == nil {
 				i := h.roomInfo(room)
 				info, e = &i, h.event(ctx, ev)
 			}
-			h.feed(ctx, m, *info, e, false)
+			h.feed(ctx, m, *info, e)
 		}
 	}
 }
 
-func (h *Host) feed(ctx context.Context, m *Module, info roomInfo, e event, replay bool) {
+func (h *Host) feed(ctx context.Context, m *Module, info roomInfo, e event) {
 	room := info.room
-	in := eventInput{Room: info.For(m.ID), Replay: replay, Event: e}
-	out, err := m.call(ctx, room.ID, "on_event", in)
+	out, err := m.call(ctx, room.ID, "on_event", eventInput{Room: info.For(m.ID), Event: e})
 	if err != nil {
 		slog.Error("module on_event", "module", m.ID, "room", room.ID, "err", err)
 		return
 	}
-	if !replay {
-		h.act(m, room, out)
-	}
+	h.act(m, room, out)
 }
 
 // act carries out the actions an export returned.
@@ -630,41 +686,65 @@ func (h *Host) Enabled(roomID string) ([]*Module, error) {
 	return out, nil
 }
 
-// Enable starts the module afresh for the room: its storage is cleared, then it is fed the
-// room's whole event log as a replay, during which its actions are dropped.
+// Enable starts the module afresh for the room: its storage is cleared, then it replays the room's
+// whole event log. It stays off until that is done, and when it fails.
 func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	m, err := h.module(id)
 	if err != nil {
 		return err
 	}
+	f := h.roomFeed(room.ID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err := h.commandClash(m, room.ID); err != nil {
+		return err
+	}
+	if err := h.DB.DisableModule(room.ID, m.ID); err != nil {
 		return err
 	}
 	if err := h.DB.KVClear(m.ID, room.ID); err != nil {
 		return err
 	}
-	ctx = context.WithValue(ctx, replayKey{}, true)
-	info := h.roomInfo(room)
-	for after := int64(0); ; {
-		events, err := h.DB.EventsFrom(room.ID, after, replayPage)
+	if len(m.Events) > 0 {
+		last, err := h.replay(ctx, m, room)
 		if err != nil {
-			return err
+			return fmt.Errorf("replay: %w", err)
 		}
-		for _, ev := range events {
-			if slices.Contains(m.Events, ev.Type) {
-				h.feed(ctx, m, info, h.event(ctx, ev), true)
-			}
-		}
-		if len(events) < replayPage {
-			break
-		}
-		after = events[len(events)-1].ID
+		f.replayed[m.ID] = last
 	}
 	if err := h.DB.EnableModule(room.ID, m.ID); err != nil {
 		return err
 	}
 	h.tileChanged(room.ID, m.ID)
 	return nil
+}
+
+// replay returns the ID of the last event it read.
+func (h *Host) replay(ctx context.Context, m *Module, room models.Room) (int64, error) {
+	info := h.roomInfo(room).For(m.ID)
+	for last := int64(0); ; {
+		events, err := h.DB.EventsFrom(room.ID, last, replayPage)
+		if err != nil {
+			return 0, err
+		}
+		var batch []event
+		for _, ev := range events {
+			if slices.Contains(m.Events, ev.Type) {
+				batch = append(batch, h.event(ctx, ev))
+			}
+		}
+		if len(batch) > 0 {
+			if _, err := m.call(ctx, room.ID, "replay", replayInput{Room: info, Events: batch}); err != nil {
+				return 0, err
+			}
+		}
+		if len(events) > 0 {
+			last = events[len(events)-1].ID
+		}
+		if len(events) < replayPage {
+			return last, nil
+		}
+	}
 }
 
 // EnableDefaults turns on the modules enabled by default, for a room just created.
@@ -689,6 +769,9 @@ func (h *Host) Disable(roomID, id string) error {
 	if _, err := h.module(id); err != nil {
 		return err
 	}
+	f := h.roomFeed(roomID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return h.DB.DisableModule(roomID, id)
 }
 

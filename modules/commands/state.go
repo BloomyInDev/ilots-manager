@@ -93,3 +93,37 @@ func (st *state) check(finder, receiver int, t int64) {
 		st.LastCheck[finder] = t
 	}
 }
+
+func (st *state) apply(ev sdk.Event) {
+	var p struct {
+		Slot      int `json:"slot"`
+		Receiving int `json:"receiving"`
+		Item      struct {
+			Player int `json:"player"`
+		} `json:"item"`
+		From int64 `json:"from"`
+		To   int64 `json:"to"`
+	}
+	_ = json.Unmarshal(ev.Payload, &p)
+	t := ev.Time
+	switch ev.Type {
+	case "RoomWake":
+		st.wake(t)
+	case "RoomSleep":
+		st.sleep(t)
+	case "ObserverGap":
+		st.lose(p.From, p.To)
+	default:
+		st.seen(t)
+	}
+	switch ev.Type {
+	case "Goal":
+		st.goal(p.Slot, t)
+	case "Release":
+		st.Released[p.Slot] = true
+	case "Collect":
+		st.Collected[p.Slot] = true
+	case "ItemSend":
+		st.check(p.Item.Player, p.Receiving, t)
+	}
+}

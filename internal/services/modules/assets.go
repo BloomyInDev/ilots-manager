@@ -14,9 +14,6 @@ import (
 	"net/http"
 	"path"
 	"slices"
-
-	extism "github.com/extism/go-sdk"
-	"github.com/tetratelabs/wazero"
 )
 
 // Asset is a file a module serves as is. Gzip is nil when compressing it gains nothing.
@@ -27,12 +24,10 @@ type Asset struct {
 
 // loadAssets copies the files out of the module once, so that serving one never calls it.
 func (m *Module) loadAssets(ctx context.Context) error {
-	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
+	exported, err := m.exports(ctx, "assets")
 	if err != nil {
 		return err
 	}
-	exported := plugin.FunctionExists("assets")
-	_ = plugin.Close(ctx)
 	files := map[string][]byte{}
 	if exported {
 		out, err := m.call(ctx, "", "assets", nil)
