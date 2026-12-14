@@ -126,7 +126,8 @@ ABI v1, JSON in, JSON out:
 | Export | Input | Output |
 |---|---|---|
 | `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}], scripts: [files]}` |
-| `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
+| `on_event` | `{room, event: {id, ts, type, payload, text, parts}}` | `[actions]` |
+| `replay` | `{room, events: [event]}`, oldest first | none; required when `events` is not empty |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}`, or `{status, content_type, body}` sent without the page around it |
@@ -226,8 +227,10 @@ ABI v1, JSON in, JSON out:
   room as chat.
 - `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
   their calls, failures and average call time since startup, and each one's last 20 failures.
-- Turning a module on clears its kv for the room and replays the room's whole event log to it
-  with `replay: true`; actions returned during a replay are dropped.
+- Turning a module on clears its kv for the room, then hands it the room's log, only the types it
+  asks for, through `replay`: one call per 500 logged events, so that it loads and saves its state
+  once per batch and not once per event (2000 events in `checks`: 0.3 s, against 15 s one by one).
+  `on_event` only ever gets live events. The module stays off until the replay ends, and when it fails.
 
 ### Web client
 

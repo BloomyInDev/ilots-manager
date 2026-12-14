@@ -69,13 +69,7 @@ func manifest() int32 {
 	return 0
 }
 
-//go:wasmexport on_event
-func onEvent() int32 {
-	var in sdk.EventInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
-	}
+func (st *state) apply(ev sdk.Event) {
 	var p struct {
 		Slot      int `json:"slot"`
 		Receiving int `json:"receiving"`
@@ -84,9 +78,8 @@ func onEvent() int32 {
 			Flags  int `json:"flags"`
 		} `json:"item"`
 	}
-	_ = json.Unmarshal(in.Event.Payload, &p)
-	st := load()
-	switch in.Event.Type {
+	_ = json.Unmarshal(ev.Payload, &p)
+	switch ev.Type {
 	case "ItemSend":
 		st.send(p.Item.Player, p.Receiving, p.Item.Flags)
 	case "Release":
@@ -94,8 +87,34 @@ func onEvent() int32 {
 	case "Collect":
 		st.Collected[p.Slot] = true
 	}
+}
+
+//go:wasmexport on_event
+func onEvent() int32 {
+	var in sdk.EventInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	st := load()
+	st.apply(in.Event)
 	save(st)
 	_ = pdk.OutputJSON([]sdk.Action{})
+	return 0
+}
+
+//go:wasmexport replay
+func replay() int32 {
+	var in sdk.ReplayInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	st := load()
+	for _, ev := range in.Events {
+		st.apply(ev)
+	}
+	save(st)
 	return 0
 }
 

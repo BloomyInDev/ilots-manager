@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -129,5 +130,15 @@ func TestChecksOverTime(t *testing.T) {
 	want := []string{`{"reload":true}`, fmt.Sprintf(`{"n":1,"slot":1,"t":%d}`, ms(time.Minute))}
 	if len(sent) != 12 || !slices.Equal(sent[:2], want) || sent[11] != fmt.Sprintf(`{"now":%d}`, ms(6*time.Hour)) {
 		t.Errorf("sent %d messages: %v", len(sent), sent)
+	}
+
+	live := chart
+	if err := h.Enable(ctx, room, "checks"); err != nil {
+		t.Fatal(err)
+	}
+	h.tick(ctx, h.Modules()[0], room.ID, t0.Add(6*time.Hour))
+	chart.Sessions, chart.Players = nil, nil
+	if load(2); !reflect.DeepEqual(chart, live) {
+		t.Errorf("replayed chart = %+v, want %+v", chart, live)
 	}
 }

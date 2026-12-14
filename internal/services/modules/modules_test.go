@@ -16,8 +16,9 @@ import (
 )
 
 // modulesDir holds the deathlink module, probeDir the probe from testdata, dlgroupsDir dlgroups,
-// trapsDir traps, checksDir checks, commandsDir commands, helpersDir helpers.
-var modulesDir, probeDir, dlgroupsDir, trapsDir, checksDir, commandsDir, helpersDir string
+// trapsDir traps, checksDir checks, commandsDir commands, helpersDir helpers, noReplayDir the probe
+// without its replay export.
+var modulesDir, probeDir, noReplayDir, dlgroupsDir, trapsDir, checksDir, commandsDir, helpersDir string
 
 func TestMain(m *testing.M) {
 	// The modules as they ship; make rebuilds only those whose sources changed.
@@ -34,7 +35,8 @@ func TestMain(m *testing.M) {
 	checksDir = moduleDir(tmp, "checks")
 	commandsDir = moduleDir(tmp, "commands")
 	helpersDir = moduleDir(tmp, "helpers")
-	probeDir = buildProbe(tmp)
+	probeDir = buildProbe(tmp, "probe")
+	noReplayDir = buildProbe(tmp, "noreplay", "-tags=noreplay")
 	code := m.Run()
 	_ = os.RemoveAll(tmp)
 	os.Exit(code)
@@ -54,9 +56,10 @@ func moduleDir(tmp, name string) string {
 }
 
 // buildProbe uses plain Go, which is faster to build: the probe only exercises the host.
-func buildProbe(tmp string) string {
-	dir := filepath.Join(tmp, "probe")
-	cmd := exec.Command("go", "build", "-buildmode=c-shared", "-o", filepath.Join(dir, "probe.wasm"), ".")
+func buildProbe(tmp, name string, flags ...string) string {
+	dir := filepath.Join(tmp, name)
+	args := append([]string{"build", "-buildmode=c-shared", "-o", filepath.Join(dir, "probe.wasm")}, flags...)
+	cmd := exec.Command("go", append(args, ".")...)
 	cmd.Dir = "testdata/probe"
 	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -252,6 +255,43 @@ func TestEnableDefaults(t *testing.T) {
 	enabled, err := h.Enabled(room.ID)
 	if err != nil || len(enabled) != 1 || enabled[0].ID != "deathlink" {
 		t.Errorf("enabled = %v, err %v", enabled, err)
+	}
+}
+
+func TestReplayInBatches(t *testing.T) {
+	h, database, room, lines := setup(t)
+	for range 2*replayPage + 1 {
+		deathlink(t, database, "Bob", "")
+	}
+	if err := h.Enable(context.Background(), room, "deathlink"); err != nil {
+		t.Fatal(err)
+	}
+	if html, err := h.Panel(context.Background(), room, "deathlink", Viewer{}); err != nil || !strings.Contains(html, `<td class="center">1001</td>`) {
+		t.Errorf("panel = %s, %v", html, err)
+	}
+	if calls := h.Modules()[0].Stats().Calls; calls > 10 {
+		t.Errorf("%d calls for three batches", calls)
+	}
+	if len(*lines) != 0 {
+		t.Errorf("the replay talked in the room: %v", *lines)
+	}
+}
+
+func TestFailedReplayLeavesTheModuleOff(t *testing.T) {
+	h, database, room, _ := setupProbe(t, map[string]string{"replay": "fail"})
+	addEvent(t, database, "ItemSend", `{}`)
+	if err := h.Enable(context.Background(), room, "probe"); err == nil || !strings.Contains(err.Error(), "asked to fail") {
+		t.Errorf("err = %v", err)
+	}
+	if enabled, err := h.Enabled(room.ID); err != nil || len(enabled) != 0 {
+		t.Errorf("enabled = %v, err %v", enabled, err)
+	}
+}
+
+func TestLoadRefusesEventsWithoutReplay(t *testing.T) {
+	h := &Host{Timeout: 5 * time.Second}
+	if err := h.Load(context.Background(), noReplayDir); err == nil || !strings.Contains(err.Error(), "does not export replay") {
+		t.Errorf("err = %v", err)
 	}
 }
 

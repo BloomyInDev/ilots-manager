@@ -2,8 +2,6 @@
 package main
 
 import (
-	"encoding/json"
-
 	"github.com/extism/go-pdk"
 
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
@@ -31,41 +29,25 @@ func onEvent() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	var p struct {
-		Slot      int `json:"slot"`
-		Receiving int `json:"receiving"`
-		Item      struct {
-			Player int `json:"player"`
-		} `json:"item"`
-		From int64 `json:"from"`
-		To   int64 `json:"to"`
-	}
-	_ = json.Unmarshal(in.Event.Payload, &p)
-
 	st := load()
-	t := in.Event.Time
-	switch in.Event.Type {
-	case "RoomWake":
-		st.wake(t)
-	case "RoomSleep":
-		st.sleep(t)
-	case "ObserverGap":
-		st.lose(p.From, p.To)
-	default:
-		st.seen(t)
-	}
-	switch in.Event.Type {
-	case "Goal":
-		st.goal(p.Slot, t)
-	case "Release":
-		st.Released[p.Slot] = true
-	case "Collect":
-		st.Collected[p.Slot] = true
-	case "ItemSend":
-		st.check(p.Item.Player, p.Receiving, t)
-	}
+	st.apply(in.Event)
 	save(st)
 	_ = pdk.OutputJSON([]sdk.Action{})
+	return 0
+}
+
+//go:wasmexport replay
+func replay() int32 {
+	var in sdk.ReplayInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	st := load()
+	for _, ev := range in.Events {
+		st.apply(ev)
+	}
+	save(st)
 	return 0
 }
 

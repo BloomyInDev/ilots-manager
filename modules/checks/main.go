@@ -99,6 +99,34 @@ func (st *state) seen(t int64) {
 	}
 }
 
+type packet struct {
+	Item struct {
+		Player int `json:"player"`
+	} `json:"item"`
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
+
+func parse(ev sdk.Event) packet {
+	var p packet
+	_ = json.Unmarshal(ev.Payload, &p)
+	return p
+}
+
+func (st *state) apply(ev sdk.Event, p packet) {
+	switch ev.Type {
+	case "RoomWake":
+		st.wake(ev.Time)
+	case "RoomSleep":
+		st.sleep(ev.Time)
+	case "ObserverGap":
+		st.lose(p.From, p.To)
+	case "ItemSend":
+		st.check(p.Item.Player, ev.Time)
+	}
+	st.seen(ev.Time)
+}
+
 func (st *state) count() int {
 	n := 0
 	for _, checks := range st.Checks {
@@ -140,35 +168,31 @@ func onEvent() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	var p struct {
-		Item struct {
-			Player int `json:"player"`
-		} `json:"item"`
-		From int64 `json:"from"`
-		To   int64 `json:"to"`
-	}
-	_ = json.Unmarshal(in.Event.Payload, &p)
-
 	st := load()
-	t := in.Event.Time
-	switch in.Event.Type {
-	case "RoomWake":
-		st.wake(t)
-	case "RoomSleep":
-		st.sleep(t)
-	case "ObserverGap":
-		st.lose(p.From, p.To)
-	case "ItemSend":
-		st.check(p.Item.Player, t)
-	}
-	st.seen(t)
+	p := parse(in.Event)
+	st.apply(in.Event, p)
 	save(st)
 	if in.Event.Type == "ItemSend" {
-		sdk.Send(checkMessage{N: st.count(), Slot: p.Item.Player, Time: t})
+		sdk.Send(checkMessage{N: st.count(), Slot: p.Item.Player, Time: in.Event.Time})
 	} else {
 		sdk.Send(reloadMessage{Reload: true})
 	}
 	_ = pdk.OutputJSON([]sdk.Action{})
+	return 0
+}
+
+//go:wasmexport replay
+func replay() int32 {
+	var in sdk.ReplayInput
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
+	st := load()
+	for _, ev := range in.Events {
+		st.apply(ev, parse(ev))
+	}
+	save(st)
 	return 0
 }
 
