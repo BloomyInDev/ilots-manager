@@ -138,10 +138,25 @@ type Host struct {
 	Upstream []Command
 
 	modules []*Module
+	// feeds is each room's *roomFeed by room ID.
+	feeds sync.Map
 	// closed stops Dispatch once Close has run: rooms still log their sleep during shutdown.
 	closed atomic.Bool
 	stop   context.CancelFunc
 	ticks  sync.WaitGroup
+}
+
+// roomFeed makes each event reach a module once, from its replay or live: a replay holds mu, so
+// events logged meanwhile wait in Dispatch.
+type roomFeed struct {
+	mu sync.Mutex
+	// replayed is the last event ID each module's replay covered.
+	replayed map[string]int64
+}
+
+func (h *Host) roomFeed(roomID string) *roomFeed {
+	f, _ := h.feeds.LoadOrStore(roomID, &roomFeed{replayed: map[string]int64{}})
+	return f.(*roomFeed)
 }
 
 // Room is what a module is told about the room it runs for.
@@ -531,6 +546,9 @@ func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) 
 	if h.closed.Load() {
 		return
 	}
+	f := h.roomFeed(room.ID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	enabled, err := h.DB.EnabledModules(room.ID)
 	if err != nil {
 		slog.Error("modules of room", "room", room.ID, "err", err)
@@ -539,7 +557,7 @@ func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) 
 	var info *roomInfo
 	var e event
 	for _, m := range h.modules {
-		if slices.Contains(enabled, m.ID) && slices.Contains(m.Events, ev.Type) {
+		if slices.Contains(enabled, m.ID) && slices.Contains(m.Events, ev.Type) && ev.ID > f.replayed[m.ID] {
 			if info == nil {
 				i := h.roomInfo(room)
 				info, e = &i, h.event(ctx, ev)
@@ -654,6 +672,9 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	if err != nil {
 		return err
 	}
+	f := h.roomFeed(room.ID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err := h.commandClash(m, room.ID); err != nil {
 		return err
 	}
@@ -664,9 +685,11 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 		return err
 	}
 	if len(m.Events) > 0 {
-		if err := h.replay(ctx, m, room); err != nil {
+		last, err := h.replay(ctx, m, room)
+		if err != nil {
 			return fmt.Errorf("replay: %w", err)
 		}
+		f.replayed[m.ID] = last
 	}
 	if err := h.DB.EnableModule(room.ID, m.ID); err != nil {
 		return err
@@ -675,12 +698,13 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	return nil
 }
 
-func (h *Host) replay(ctx context.Context, m *Module, room models.Room) error {
+// replay returns the ID of the last event it read.
+func (h *Host) replay(ctx context.Context, m *Module, room models.Room) (int64, error) {
 	info := h.roomInfo(room).For(m.ID)
-	for after := int64(0); ; {
-		events, err := h.DB.EventsFrom(room.ID, after, replayPage)
+	for last := int64(0); ; {
+		events, err := h.DB.EventsFrom(room.ID, last, replayPage)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		var batch []event
 		for _, ev := range events {
@@ -690,13 +714,15 @@ func (h *Host) replay(ctx context.Context, m *Module, room models.Room) error {
 		}
 		if len(batch) > 0 {
 			if _, err := m.call(ctx, room.ID, "replay", replayInput{Room: info, Events: batch}); err != nil {
-				return err
+				return 0, err
 			}
 		}
-		if len(events) < replayPage {
-			return nil
+		if len(events) > 0 {
+			last = events[len(events)-1].ID
 		}
-		after = events[len(events)-1].ID
+		if len(events) < replayPage {
+			return last, nil
+		}
 	}
 }
 
@@ -722,6 +748,9 @@ func (h *Host) Disable(roomID, id string) error {
 	if _, err := h.module(id); err != nil {
 		return err
 	}
+	f := h.roomFeed(roomID)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return h.DB.DisableModule(roomID, id)
 }
 

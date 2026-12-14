@@ -231,6 +231,9 @@ ABI v1, JSON in, JSON out:
   asks for, through `replay`: one call per 500 logged events, so that it loads and saves its state
   once per batch and not once per event (2000 events in `checks`: 0.3 s, against 15 s one by one).
   `on_event` only ever gets live events. The module stays off until the replay ends, and when it fails.
+  Events the room logs meanwhile wait for it, for every module of the room, and each reaches the
+  module once: one the replay already read is not handed to `on_event`, so a death logged right then
+  is counted but not announced.
 
 ### Web client
 

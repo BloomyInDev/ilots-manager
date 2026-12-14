@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -274,6 +276,35 @@ func TestReplayInBatches(t *testing.T) {
 	}
 	if len(*lines) != 0 {
 		t.Errorf("the replay talked in the room: %v", *lines)
+	}
+}
+
+// TestEnableDuringPlay enables twice at once, as a double click does, while deaths keep coming.
+func TestEnableDuringPlay(t *testing.T) {
+	h, database, room, _ := setup(t)
+	ctx := context.Background()
+	// Several batches, so that the replays are still running when the live deaths arrive.
+	for range 3 * replayPage {
+		deathlink(t, database, "Bob", "")
+	}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if err := h.Enable(ctx, room, "deathlink"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	const live = 100
+	for range live {
+		ev := deathlink(t, database, "Bob", "")
+		wg.Go(func() { h.Dispatch(ctx, room, ev) })
+		time.Sleep(2 * time.Millisecond)
+	}
+	wg.Wait()
+	want := fmt.Sprintf(`<td class="center">%d</td>`, 3*replayPage+live)
+	if html, err := h.Panel(ctx, room, "deathlink", Viewer{}); err != nil || !strings.Contains(html, want) {
+		t.Errorf("panel = %s, %v; want %s", html, err, want)
 	}
 }
 
