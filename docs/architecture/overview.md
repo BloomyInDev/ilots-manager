@@ -123,8 +123,11 @@ its own user may write there.
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
 TinyGo (`-target=wasip1 -buildmode=c-shared`, exports marked `//go:wasmexport`), pinned in the Makefile
 and the Dockerfile: plain Go's modules are five times larger, two to three times slower per call.
-They import `modules/sdk` (through a `replace ../sdk`), which holds the ABI types below and wraps
-the host functions; the exports themselves stay in each module's `main` package.
+They import `modules/sdk` (through a `replace ../sdk`), which owns the exports below and wraps the host
+functions. A module's `init` calls `sdk.Define`, then registers a handler per thing it does (`On`,
+`OnCommand`, `OnTick`, `OnBounce`, `Panel`, `Page`, `JSON`, `ManagerPost`); the manifest is built from
+those. `init` and not `main`, which never runs in these builds. `sdk.Store` keeps its state: read at
+most once per call, saved once when the call succeeds. `modules/deathlink` is the one to copy.
 Modules render their HTML with templ, at the root `go.mod`'s version: generator and runtime must match.
 
 ABI v1, JSON in, JSON out:
@@ -132,8 +135,7 @@ ABI v1, JSON in, JSON out:
 | Export | Input | Output |
 |---|---|---|
 | `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}], scripts: [files]}` |
-| `on_event` | `{room, event: {id, ts, type, payload, text, parts}}` | `[actions]` |
-| `replay` | `{room, events: [event]}`, oldest first | none; required when `events` is not empty |
+| `on_events` | `{room, replay}`, the events coming from `next_event` | `[actions]`; required when the manifest's `events` is not empty |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}`, or `{status, content_type, body}` sent without the page around it |
@@ -153,14 +155,15 @@ ABI v1, JSON in, JSON out:
   can show them a settings form; `slots` are the ones the visitor marked as theirs on the room
   page, which anyone can claim. Anyone with the room password can still post to a module route: a module checks
   `manager` itself before acting on such a form.
-- An event also carries `text`, the line a text client would print, and `parts`, that line in runs
-  of `{text, class, slot}` with ids already resolved: `class` is `player`, `item` (plus
-  `progression`, `useful` or `trap`), `location` or `entrance`, and `slot` the player named or
-  whose world holds the item or location.
+- An event is `{id, ts, type, payload, text, parts}`: `text` is the line a text client would print, and
+  `parts` that line in runs of `{text, class, slot}` with ids already resolved, where `class` is
+  `player`, `item` (plus `progression`, `useful` or `trap`), `location` or `entrance`, and `slot` the
+  player named or whose world holds the item or location.
 - Host functions (namespace `extism:host/user`): `kv_get(key) -> value` (0 when unset) and
   `kv_set(key, value)`, scoped to module and room; `room_state() -> {running, players: [{slot,
   online, goal}]}`, the room as it is now, even while a replay feeds old events; `send(json)`, a
-  message to the module's box on every page open on the room. Logging is Extism's own `log`.
+  message to the module's box on every page open on the room; `next_event() -> event`, during
+  `on_events` only, the next event, oldest first, 0 after the last. Logging is Extism's own `log`.
 - `assets` is called once, at load: the host keeps the files in memory, gzipped too, and serves them
   at `/modules/{module}/{hash}/{path}`, cached for good since the hash is the content's. Anyone can
   fetch them, with no room password: code only. Our modules embed an `assets/` directory.
@@ -233,13 +236,15 @@ ABI v1, JSON in, JSON out:
   room as chat.
 - `/admin/modules`, for admins only, lists the loaded modules with how many rooms enabled each,
   their calls, failures and average call time since startup, and each one's last 20 failures.
-- Turning a module on clears its kv for the room, then hands it the room's log, only the types it
-  asks for, through `replay`: one call per 500 logged events, so that it loads and saves its state
-  once per batch and not once per event (2000 events in `checks`: 0.3 s, against 15 s one by one).
-  `on_event` only ever gets live events. The module stays off until the replay ends, and when it fails.
-  Events the room logs meanwhile wait for it, for every module of the room, and each reaches the
-  module once: one the replay already read is not handed to `on_event`, so a death logged right then
-  is counted but not announced.
+- A live event is an `on_events` call with one event. Turning a module on clears its kv for the room,
+  then streams it the room's log, only the types it asks for, with `replay: true`; actions returned
+  then are dropped. The events are pulled one by one, so nothing limits how many a call takes but time:
+  100 ms after the first, the host ends the stream and makes another call, so that the module's
+  commands and bounces in other rooms get their turn. The module loads and saves its state once per
+  call and not once per event (6000 events in `checks`: 1.4 s, against 103 s one call each).
+- The module stays off until the replay ends, and when it fails. Events the room logs meanwhile wait
+  for it, for every module of the room, and each reaches the module once: one the replay already read
+  is not handed over again live, so a death logged right then is counted but not announced.
 
 ### Web client
 

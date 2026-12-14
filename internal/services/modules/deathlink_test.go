@@ -31,3 +31,16 @@ func TestDeathsCommand(t *testing.T) {
 		t.Errorf("!deaths said %v to the whole room", *lines)
 	}
 }
+
+// Any client can send a deathlink, in any shape.
+func TestMalformedDeathStillCounts(t *testing.T) {
+	ctx := context.Background()
+	h, database, room, lines := setup(t)
+	if err := h.Enable(ctx, room, "deathlink"); err != nil {
+		t.Fatal(err)
+	}
+	h.Dispatch(ctx, room, addEvent(t, database, "DeathLink", `{"data":{"cause":3,"source":"100% Bob"}}`))
+	if want := []said{{"abc", "100% Bob's 1st death (1 in this room)"}}; !slices.Equal(*lines, want) {
+		t.Errorf("said %v", *lines)
+	}
+}

@@ -3,107 +3,72 @@ package main
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
 )
 
-func players(room sdk.Room) []sdk.Slot {
-	return slices.DeleteFunc(slices.Clone(room.Slots), func(s sdk.Slot) bool { return s.Type != "player" })
+func left(c *sdk.CommandCtx) {
+	players, now := c.Room.Players(), sdk.State()
+	playing := slices.DeleteFunc(slices.Clone(players), func(p sdk.Slot) bool { return now.Player(p.Slot).Goal })
+	if len(playing) == 0 {
+		c.Reply("Everyone has reached their goal.")
+		return
+	}
+	c.Reply("Still playing: %d of %d", len(playing), len(players))
+	for _, p := range playing {
+		c.Reply("%s (%s)", p.Name, p.Game)
+	}
 }
 
-func presence(room sdk.RoomState, slot int) sdk.Player {
-	for _, p := range room.Players {
-		if p.Slot == slot {
-			return p
-		}
+func goals(c *sdk.CommandCtx) {
+	st, now := store.Load(), sdk.State()
+	// The observer misses a goal reached while it was out of the room.
+	missed := slices.DeleteFunc(c.Room.Players(), func(p sdk.Slot) bool {
+		logged := slices.ContainsFunc(st.Goals, func(g goal) bool { return g.Slot == p.Slot })
+		return logged || !now.Player(p.Slot).Goal
+	})
+	if len(st.Goals)+len(missed) == 0 {
+		c.Reply("Nobody has reached their goal yet.")
+		return
 	}
-	return sdk.Player{Slot: slot}
-}
-
-func left(players []sdk.Slot, room sdk.RoomState) []string {
-	lines := []string{""}
-	for _, p := range players {
-		if !presence(room, p.Slot).Goal {
-			lines = append(lines, fmt.Sprintf("%s (%s)", p.Name, p.Game))
-		}
-	}
-	if len(lines) == 1 {
-		return []string{"Everyone has reached their goal."}
-	}
-	lines[0] = fmt.Sprintf("Still playing: %d of %d", len(lines)-1, len(players))
-	return lines
-}
-
-func goals(st state, players []sdk.Slot, room sdk.RoomState) []string {
-	lines := []string{"Goals, by time the room was awake:"}
+	c.Reply("Goals, by time the room was awake:")
 	for i, g := range st.Goals {
 		name := fmt.Sprintf("Slot %d", g.Slot)
-		for _, p := range players {
-			if p.Slot == g.Slot {
-				name = p.Name
-			}
+		if p, ok := c.Room.Slot(g.Slot); ok {
+			name = p.Name
 		}
-		lines = append(lines, fmt.Sprintf("%d. %s: %s", i+1, name, duration(g.Took)))
+		c.Reply("%d. %s: %s", i+1, name, duration(g.Took))
 	}
-	// The observer misses a goal reached while it was out of the room.
-	for _, p := range players {
-		logged := slices.ContainsFunc(st.Goals, func(g goal) bool { return g.Slot == p.Slot })
-		if !logged && presence(room, p.Slot).Goal {
-			lines = append(lines, p.Name+": time not recorded")
-		}
+	for _, p := range missed {
+		c.Reply("%s: time not recorded", p.Name)
 	}
-	if len(lines) == 1 {
-		return []string{"Nobody has reached their goal yet."}
-	}
-	return lines
 }
 
-func last(st state, in sdk.CommandInput, room sdk.RoomState) []string {
-	p, usage := player(in)
-	if usage != "" {
-		return []string{usage}
+func last(c *sdk.CommandCtx) {
+	p, ok := c.Player()
+	if !ok {
+		return
 	}
 	status := "offline"
-	if presence(room, p.Slot).Online {
+	if sdk.State().Player(p.Slot).Online {
 		status = "online"
 	}
-	t, ok := st.LastCheck[p.Slot]
-	if !ok {
-		return []string{fmt.Sprintf("%s hasn't sent a check yet, %s now.", p.Name, status)}
+	if t, ok := store.Load().LastCheck[p.Slot]; ok {
+		c.Reply("%s last sent a check %s ago, %s now.", p.Name, duration(c.Now-t), status)
+	} else {
+		c.Reply("%s hasn't sent a check yet, %s now.", p.Name, status)
 	}
-	return []string{fmt.Sprintf("%s last sent a check %s ago, %s now.", p.Name, duration(in.Now-t), status)}
 }
 
-func session(st state, now int64) []string {
+func session(c *sdk.CommandCtx) {
+	st := store.Load()
 	if st.First == 0 {
-		return []string{"Nothing is recorded for this room yet."}
+		c.Reply("Nothing is recorded for this room yet.")
+		return
 	}
-	first := time.UnixMilli(st.First).UTC()
-	return []string{
-		fmt.Sprintf("Awake for %s.", duration(now-st.Woke)),
-		fmt.Sprintf("First opened %s ago, on %s.", duration(now-st.First), first.Format("Jan 2 2006 15:04 UTC")),
-	}
-}
-
-// player finds the one a command's arguments name, or returns the usage to reply. Two slot names
-// may differ only by case, so the exact one wins.
-func player(in sdk.CommandInput) (p sdk.Slot, usage string) {
-	usage = fmt.Sprintf("Usage: !%s <player>", in.Command)
-	if in.Args == "" {
-		return p, usage
-	}
-	all := players(in.Room)
-	for _, same := range []func(string) bool{
-		func(name string) bool { return name == in.Args },
-		func(name string) bool { return strings.EqualFold(name, in.Args) },
-	} {
-		if i := slices.IndexFunc(all, func(s sdk.Slot) bool { return same(s.Name) }); i >= 0 {
-			return all[i], ""
-		}
-	}
-	return p, fmt.Sprintf("No player is named %q. %s", in.Args, usage)
+	c.Reply("Awake for %s.", duration(c.Now-st.Woke))
+	c.Reply("First opened %s ago, on %s.", duration(c.Now-st.First), time.UnixMilli(st.First).UTC().Format("Jan 2 2006 15:04 UTC"))
 }
 
 // duration shows its two largest units, such as "3h 12m".

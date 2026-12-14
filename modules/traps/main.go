@@ -3,105 +3,61 @@ package main
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/extism/go-pdk"
-
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
-	"github.com/bloomyindev/ilots-manager/modules/sdk/render"
 )
 
-// flagTrap is NetUtils.ItemClassification.trap as ItemSend carries it.
-const flagTrap = 4
-
-// state maps a sender slot to a receiver slot to how many of each trap went between them. The
-// key is new in 1.1.0: the old "traps" one has no sender, so re-enabling the module rebuilds it.
+// state maps a sender slot to a receiver slot to how many of each trap went between them.
 type state map[int]map[int]map[string]int
 
-const key = "traps.v2"
+// The key is new in 1.1.0: the old "traps" one has no sender, so re-enabling the module rebuilds it.
+var store = sdk.Store("traps.v2", state{})
 
-func load() state {
-	st := state{}
-	if data := sdk.KVGet(key); data != nil {
-		_ = json.Unmarshal(data, &st)
-	}
-	return st
+func init() {
+	sdk.Define("Trap counter", "1.2.0")
+	sdk.On(func(c *sdk.EventCtx, e sdk.ItemSend) {
+		if e.Trap() {
+			store.Update(func(st *state) { st.add(e.Item.Finder, e.Receiver, itemName(c.Parts)) })
+		}
+	})
+	sdk.OnCommand("traps", "Traps received and sent per player", totals)
+	sdk.Panel(func(in sdk.PanelInput) sdk.Component { return trapsPanel(rows(store.Load(), in.Room), in.Viewer) })
 }
 
-func save(st state) {
-	data, _ := json.Marshal(st)
-	sdk.KVSet(key, data)
+func (st state) add(sender, receiver int, name string) {
+	if st[sender] == nil {
+		st[sender] = map[int]map[string]int{}
+	}
+	if st[sender][receiver] == nil {
+		st[sender][receiver] = map[string]int{}
+	}
+	st[sender][receiver][name]++
 }
 
-//go:wasmexport manifest
-func manifest() int32 {
-	_ = pdk.OutputJSON(sdk.Manifest{Name: "Trap counter", Version: "1.2.0",
-		Events: []string{"ItemSend"}, Panel: true,
-		Commands: []sdk.Command{{Name: "traps", Help: "Traps received and sent per player"}}})
-	return 0
-}
-
-// add counts ev if it sent a trap, and says whether it did.
-func (st state) add(ev sdk.Event) bool {
-	var p struct {
-		Receiving int `json:"receiving"`
-		Item      struct {
-			Player int `json:"player"`
-			Flags  int `json:"flags"`
-		} `json:"item"`
-	}
-	_ = json.Unmarshal(ev.Payload, &p)
-	if p.Item.Flags&flagTrap == 0 {
-		return false
-	}
-	name := "Unknown trap"
-	for _, part := range ev.Parts {
-		if strings.HasPrefix(part.Class, "item") {
-			name = part.Text
-			break
+func itemName(parts []sdk.Part) string {
+	for _, p := range parts {
+		if strings.HasPrefix(p.Class, "item") {
+			return p.Text
 		}
 	}
-	if st[p.Item.Player] == nil {
-		st[p.Item.Player] = map[int]map[string]int{}
-	}
-	if st[p.Item.Player][p.Receiving] == nil {
-		st[p.Item.Player][p.Receiving] = map[string]int{}
-	}
-	st[p.Item.Player][p.Receiving][name]++
-	return true
+	return "Unknown trap"
 }
 
-//go:wasmexport on_event
-func onEvent() int32 {
-	var in sdk.EventInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
+func totals(c *sdk.CommandCtx) {
+	none := true
+	for _, r := range rows(store.Load(), c.Room) {
+		if s, _ := c.Room.Slot(r.Slot); s.Type != "group" {
+			none = false
+			c.Reply("%s: %d received, %d sent", r.Name, r.Received, r.Sent)
+		}
 	}
-	if st := load(); st.add(in.Event) {
-		save(st)
+	if none {
+		c.Reply("No trap has been sent yet.")
 	}
-	_ = pdk.OutputJSON([]sdk.Action{})
-	return 0
-}
-
-//go:wasmexport replay
-func replay() int32 {
-	var in sdk.ReplayInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
-	}
-	st := load()
-	for _, ev := range in.Events {
-		st.add(ev)
-	}
-	save(st)
-	return 0
 }
 
 type row struct {
@@ -119,14 +75,11 @@ type trap struct {
 
 // rows leaves a trap found in its own world out of Sent: it counts as received only.
 func rows(st state, room sdk.Room) []row {
-	names := map[int]string{}
-	for _, s := range room.Slots {
-		names[s.Slot] = s.Name
-	}
 	bySlot := map[int]*row{}
 	get := func(slot int) *row {
 		if bySlot[slot] == nil {
-			bySlot[slot] = &row{Slot: slot, Name: cmp.Or(names[slot], "Slot "+strconv.Itoa(slot))}
+			s, _ := room.Slot(slot)
+			bySlot[slot] = &row{Slot: slot, Name: cmp.Or(s.Name, "Slot "+strconv.Itoa(slot))}
 		}
 		return bySlot[slot]
 	}
@@ -159,17 +112,6 @@ func rows(st state, room sdk.Room) []row {
 		return cmp.Or(cmp.Compare(b.Received, a.Received), cmp.Compare(b.Sent, a.Sent), cmp.Compare(a.Name, b.Name))
 	})
 	return out
-}
-
-//go:wasmexport panel
-func panel() int32 {
-	var in sdk.PanelInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
-	}
-	pdk.OutputString(render.HTML(trapsPanel(rows(load(), in.Room), in.Viewer)))
-	return 0
 }
 
 // which lists the traps a player received, "Ice Trap ×2, Spin Trap".

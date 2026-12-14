@@ -58,7 +58,7 @@ templ groupsTable(g groups, room sdk.Room, editable bool) {
 			</tr>
 		</thead>
 		<tbody>
-			for _, s := range players(room) {
+			for _, s := range room.Players() {
 				<tr>
 					<td>{ s.Name }</td>
 					<td>{ s.Game }</td>
@@ -73,12 +73,4 @@ templ groupsTable(g groups, room sdk.Room, editable bool) {
 			}
 		</tbody>
 	</table>
-}
-
-templ ownerOnly() {
-	<p>Only the room's owner can change the groups.</p>
-}
-
-templ noSuchPage() {
-	<p>No such page.</p>
 }

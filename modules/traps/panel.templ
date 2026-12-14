@@ -1,10 +1,6 @@
 package main
 
-import (
-	"slices"
-
-	"github.com/bloomyindev/ilots-manager/modules/sdk"
-)
+import "github.com/bloomyindev/ilots-manager/modules/sdk"
 
 templ trapsPanel(rows []row, viewer sdk.Viewer) {
 	if len(rows) == 0 {
@@ -21,7 +17,7 @@ templ trapsPanel(rows []row, viewer sdk.Viewer) {
 			</thead>
 			<tbody>
 				for _, r := range rows {
-					{{ mine := slices.Contains(viewer.Slots, r.Slot) }}
+					{{ mine := viewer.Plays(r.Slot) }}
 					<tr
 						if mine {
 							class="mine"
