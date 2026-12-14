@@ -23,7 +23,7 @@ auth:
     admin_group: ""                   # when set, decides who is admin at each login
 
 paths:
-  data: data                          # database and rooms
+  data: data                          # database, rooms and the compiled modules' cache
   modules: modules                    # *.wasm loaded at startup
   archipelago: third_party/archipelago
   python: third_party/.venv/bin/python

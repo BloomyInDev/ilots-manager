@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -324,6 +325,47 @@ func TestLoadRefusesEventsWithoutReplay(t *testing.T) {
 	if err := h.Load(context.Background(), noReplayDir); err == nil || !strings.Contains(err.Error(), "does not export replay") {
 		t.Errorf("err = %v", err)
 	}
+}
+
+func TestCache(t *testing.T) {
+	dir := t.TempDir()
+	load := func() {
+		t.Helper()
+		h := &Host{Timeout: 5 * time.Second, CacheDir: dir}
+		if err := h.Load(context.Background(), modulesDir); err != nil {
+			t.Fatal(err)
+		}
+		h.Close(context.Background())
+	}
+	// Compiling writes an entry again, so an unchanged time means it was used.
+	entries := func() map[string]time.Time {
+		t.Helper()
+		out := map[string]time.Time{}
+		paths, err := filepath.Glob(filepath.Join(dir, "*", "*"))
+		if err != nil || len(paths) == 0 {
+			t.Fatalf("entries = %v, %v", paths, err)
+		}
+		for _, p := range paths {
+			info, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[p] = info.ModTime()
+		}
+		return out
+	}
+	load()
+	first := entries()
+	load()
+	if second := entries(); !maps.Equal(first, second) {
+		t.Errorf("the second load compiled again: %v, then %v", first, second)
+	}
+	for p := range first {
+		if err := os.WriteFile(p, []byte("damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load()
 }
 
 func TestNothingRunsAfterClose(t *testing.T) {

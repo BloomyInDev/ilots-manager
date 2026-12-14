@@ -114,6 +114,12 @@ at startup; the file name is the module's id. The owner turns modules on per roo
 `modules.enabled_by_default` start on in new rooms. `modules.settings.<id>` reaches the module as
 Extism config (`pdk.GetConfig`), and `modules.timeout` bounds each call.
 
+Compiling the modules to native code is most of a start (5 s for six), so wazero keeps the result in
+`paths.data`'s `cache/modules`, found again by the module's content, the wazero version and the CPU.
+Nothing prunes it (about 9 MB per changed module); deleting it only costs a slower start. When the
+cache fails, the module is compiled without it. The server runs the code in that folder as is, so only
+its own user may write there.
+
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
 TinyGo (`-target=wasip1 -buildmode=c-shared`, exports marked `//go:wasmexport`), pinned in the Makefile
 and the Dockerfile: plain Go's modules are five times larger, two to three times slower per call.

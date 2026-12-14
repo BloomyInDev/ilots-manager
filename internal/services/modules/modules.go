@@ -118,6 +118,8 @@ type Host struct {
 	Send func(roomID, module string, data json.RawMessage)
 	// Timeout bounds one export call, so a looping module cannot stall the observer.
 	Timeout time.Duration
+	// CacheDir keeps the modules' native code between starts; empty compiles them on each.
+	CacheDir string
 	// Settings is each module's configuration by ID, handed to it as Extism config.
 	Settings map[string]map[string]string
 	// EnabledByDefault lists the modules EnableDefaults turns on.
@@ -321,9 +323,7 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 	id := strings.TrimSuffix(filepath.Base(path), ".wasm")
 	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: data}},
 		Timeout: uint64(h.Timeout.Milliseconds()), Config: h.Settings[id]}
-	compiled, err := extism.NewCompiledPlugin(ctx, manifest,
-		extism.PluginConfig{EnableWasi: true, RuntimeConfig: wazero.NewRuntimeConfig().WithCloseOnContextDone(true)},
-		h.hostFunctions())
+	compiled, err := h.native(ctx, manifest)
 	if err != nil {
 		return nil, err
 	}
@@ -364,6 +364,27 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		m.Tick = minTick
 	}
 	return m, nil
+}
+
+// native compiles a module, through the cache when it can: wazero fails on a damaged entry or a full
+// disk, which must not keep the server from starting.
+func (h *Host) native(ctx context.Context, manifest extism.Manifest) (*extism.CompiledPlugin, error) {
+	runtime := wazero.NewRuntimeConfig().WithCloseOnContextDone(true)
+	if h.CacheDir != "" {
+		// One per module: modules sharing a cache also share their compiled code in memory, so closing
+		// one could break another.
+		cache, err := wazero.NewCompilationCacheWithDir(h.CacheDir)
+		if err == nil {
+			var compiled *extism.CompiledPlugin
+			compiled, err = extism.NewCompiledPlugin(ctx, manifest,
+				extism.PluginConfig{EnableWasi: true, RuntimeConfig: runtime.WithCompilationCache(cache)}, h.hostFunctions())
+			if err == nil {
+				return compiled, nil
+			}
+		}
+		slog.Warn("module compiled without its cache; deleting the folder is safe", "dir", h.CacheDir, "err", err)
+	}
+	return extism.NewCompiledPlugin(ctx, manifest, extism.PluginConfig{EnableWasi: true, RuntimeConfig: runtime}, h.hostFunctions())
 }
 
 func (h *Host) Close(ctx context.Context) {
