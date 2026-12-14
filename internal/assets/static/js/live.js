@@ -10,15 +10,29 @@
 	}
 	if (list) list.scrollTop = list.scrollHeight;
 
-	var source = new EventSource(root.dataset.live);
+	var last; // the newest activity line's id
 
-	source.addEventListener("feed", function (e) {
+	function open() {
+		var url = new URL(root.dataset.live, location.href);
+		if (last) url.searchParams.set("after", last);
+		var source = new EventSource(url);
+		source.addEventListener("feed", onFeed);
+		source.addEventListener("status", onStatus);
+		// A dropped stream reopens by itself, but not one answered with an error, such as a proxy's
+		// 502 during a restart.
+		source.addEventListener("error", function () {
+			if (source.readyState === EventSource.CLOSED) setTimeout(open, 10000);
+		});
+	}
+
+	function onFeed(e) {
+		last = e.lastEventId;
 		if (!list) return; // a manager hid the activity card
 		var follow = atBottom();
 		list.insertAdjacentHTML("beforeend", JSON.parse(e.data).html);
 		if (empty) empty.hidden = true;
 		if (follow) list.scrollTop = list.scrollHeight;
-	});
+	}
 
 	function label(s) {
 		if (s.goal && s.online) return "Goal, online";
@@ -26,7 +40,7 @@
 		return s.online ? "Online" : "Offline";
 	}
 
-	source.addEventListener("status", function (e) {
+	function onStatus(e) {
 		var data = JSON.parse(e.data);
 		var players = data.players || {};
 		root.querySelectorAll("[data-slot]").forEach(function (el) {
@@ -43,7 +57,9 @@
 		}
 		var connect = document.querySelector(".connect");
 		if (connect) connect.innerHTML = data.connect;
-	});
+	}
+
+	open();
 
 	// The stream shows the start's progress, so the form needs no page load.
 	document.addEventListener("submit", function (e) {
