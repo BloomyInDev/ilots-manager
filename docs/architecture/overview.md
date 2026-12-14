@@ -138,6 +138,9 @@ ABI v1, JSON in, JSON out:
 - `room` is `{id, name, base, slots: [{slot, name, game, type}]}`, `base` being the module's route
   prefix in that room. `ts` is Unix milliseconds; `payload` is the packet as the observer (or, for a
   `DeathLink`, the proxy) logged it.
+- For `panel` and `handle_route` only, a slot also has `locations`, how many its world holds (absent
+  when unknown, and for an item-link group). The count comes from the tracker, whose lock a save can
+  hold for seconds: a bounce can't wait for it.
 - `viewer` is `{manager, slots}`: `manager` is true for the room's owner and admins, so a module
   can show them a settings form; `slots` are the ones the visitor marked as theirs on the room
   page, which anyone can claim. Anyone with the room password can still post to a module route: a module checks

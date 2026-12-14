@@ -54,6 +54,8 @@ type Slot struct {
 	Game string `json:"game"`
 	// Type is "player", or "group" for an item link.
 	Type string `json:"type"`
+	// Locations is how many the slot's world holds. Only panel and handle_route get it; 0 is unknown.
+	Locations int `json:"locations,omitempty"`
 }
 
 type Viewer struct {

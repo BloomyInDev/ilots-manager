@@ -131,6 +131,8 @@ type Host struct {
 	// Running and Presence answer room_state; Presence is nil for a sleeping room.
 	Running  func(roomID string) bool
 	Presence func(roomID string) map[int]Presence
+	// Locations counts the locations in each slot's world.
+	Locations func(ctx context.Context, roomID string) (map[int]int, error)
 	// Upstream are MultiServer's own chat commands, Help being their docstring. Set before Load: no
 	// module may declare one, and !help lists them after the modules'.
 	Upstream []Command
@@ -157,6 +159,9 @@ type Slot struct {
 	Game string `json:"game"`
 	// Type is "player", or "group" for an item link.
 	Type string `json:"type"`
+	// Locations is how many the slot's world holds. Only panel and handle_route get it: counting them
+	// can wait on the tracker, and a bounce must not.
+	Locations int `json:"locations,omitempty"`
 }
 
 type Presence struct {
@@ -215,6 +220,22 @@ func (h *Host) roomInfo(room models.Room) roomInfo {
 	}
 	for _, s := range slots {
 		info.slots = append(info.slots, Slot{Slot: s.Slot, Name: s.Name, Game: s.Game, Type: s.Type})
+	}
+	return info
+}
+
+// pageInfo is roomInfo with each slot's location count.
+func (h *Host) pageInfo(ctx context.Context, room models.Room) roomInfo {
+	info := h.roomInfo(room)
+	if h.Locations == nil {
+		return info
+	}
+	counts, err := h.Locations(ctx, room.ID)
+	if err != nil {
+		slog.Error("locations of room", "room", room.ID, "err", err)
+	}
+	for i := range info.slots {
+		info.slots[i].Locations = counts[info.slots[i].Slot]
 	}
 	return info
 }
@@ -692,7 +713,7 @@ func (h *Host) Panels(ctx context.Context, room models.Room, viewer Viewer, hidd
 		return nil
 	}
 	var panels []Panel
-	info := h.roomInfo(room)
+	info := h.pageInfo(ctx, room)
 	for _, m := range mods {
 		if !m.Panel || slices.Contains(hidden, m.ID) {
 			continue
@@ -717,7 +738,7 @@ func (h *Host) Panel(ctx context.Context, room models.Room, id string, viewer Vi
 	if i < 0 {
 		return "", ErrNoSuchModule
 	}
-	out, err := mods[i].call(ctx, room.ID, "panel", map[string]any{"room": h.roomInfo(room).For(id), "viewer": viewer})
+	out, err := mods[i].call(ctx, room.ID, "panel", map[string]any{"room": h.pageInfo(ctx, room).For(id), "viewer": viewer})
 	return string(out), err
 }
 
@@ -749,7 +770,7 @@ func (h *Host) Route(ctx context.Context, room models.Room, id string, req Reque
 		return nil, Response{}, ErrNoSuchModule
 	}
 	m := mods[i]
-	req.Room = h.roomInfo(room).For(m.ID)
+	req.Room = h.pageInfo(ctx, room).For(m.ID)
 	out, err := m.call(ctx, room.ID, "handle_route", req)
 	if err != nil {
 		return m, Response{}, err

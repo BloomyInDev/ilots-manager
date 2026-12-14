@@ -332,6 +332,30 @@ func TestRouteBody(t *testing.T) {
 	}
 }
 
+func TestLocations(t *testing.T) {
+	h, database, room, _ := setupProbe(t, nil)
+	h.Locations = func(context.Context, string) (map[int]int, error) { return map[int]int{1: 40, 2: 7}, nil }
+	slots := func(input string) []Slot {
+		t.Helper()
+		var in struct{ Room Room }
+		if err := json.Unmarshal([]byte(input), &in); err != nil || len(in.Room.Slots) != 2 {
+			t.Fatalf("input %s: %v", input, err)
+		}
+		return in.Room.Slots
+	}
+	html, err := h.Panel(context.Background(), room, "probe", Viewer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slots(html); got[0].Locations != 40 || got[1].Locations != 7 {
+		t.Errorf("panel got %+v", got)
+	}
+	h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
+	if got := slots(probeKV(t, h, room, "event")); got[0].Locations != 0 {
+		t.Errorf("on_event got %+v", got)
+	}
+}
+
 func TestRoomState(t *testing.T) {
 	h, _, room, _ := setupProbe(t, nil)
 	h.Running = func(string) bool { return true }

@@ -115,6 +115,19 @@ func (s *Service) loadData(ctx context.Context, r *room, id string) error {
 	return nil
 }
 
+// Locations counts the locations in each slot's world.
+func (s *Service) Locations(ctx context.Context, id string) (map[int]int, error) {
+	names, err := s.Names(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int]int, len(names.d.slots))
+	for slot := range names.d.slots {
+		out[slot] = len(names.d.md.Locations[strconv.Itoa(slot)])
+	}
+	return out, nil
+}
+
 // Names resolves the slot, item and location ids found in a room's packets.
 type Names struct{ d *data }
 
