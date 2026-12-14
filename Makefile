@@ -46,7 +46,7 @@ modules: $(MODULES)
 
 # A module takes about 30 s, so only those whose sources changed are rebuilt.
 .SECONDEXPANSION:
-modules/%.wasm: $$(wildcard modules/$$*/*.go modules/$$*/*.templ modules/$$*/go.*) $(SDK_SOURCES) Makefile | generate $(TINYGO)
+modules/%.wasm: $$(wildcard modules/$$*/*.go modules/$$*/*.templ modules/$$*/go.* modules/$$*/assets/*) $(SDK_SOURCES) Makefile | generate $(TINYGO)
 	cd modules/$* && $(CURDIR)/$(TINYGO) build -target=wasip1 -buildmode=c-shared -no-debug -o ../$*.wasm .
 
 $(TINYGO):

@@ -1,0 +1,50 @@
+package main
+
+// checksChart is what assets/checks.js fills in.
+templ checksChart(base string) {
+	@style()
+	<checks-chart src={ base + "/data" }>
+		<p class="muted" data-note>
+			Loading the chart…
+			<noscript>It needs JavaScript.</noscript>
+		</p>
+		<div data-chart hidden>
+			<fieldset>
+				<legend class="sr-only">What to show</legend>
+				<label><input type="radio" name="checks-view" value="progress" checked/>Progress</label>
+				<label><input type="radio" name="checks-view" value="count"/>Count</label>
+			</fieldset>
+			<div class="plot"><canvas role="img" aria-label="Checks per player over the time the room was awake"></canvas></div>
+			<ul aria-label="Players"></ul>
+			<p class="busiest"></p>
+		</div>
+	</checks-chart>
+}
+
+// The dark variables appear twice: once for the OS preference, once for the navbar toggle.
+templ style() {
+	<style>
+		checks-chart{display:block;--c0:#257de0;--c1:#f47230;--c2:#00b894;--c3:#f2a600;--c4:#ee7fac;--c5:#008a17;--c6:#6a4ce2;--c7:#ec4647}
+		@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) checks-chart{--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--c6:#9887ef;--c7:#eb6263}}
+		:root[data-theme="dark"] checks-chart{--c0:#338ced;--c1:#e76624;--c2:#00a888;--c3:#d28e05;--c4:#e24d8b;--c5:#0aac23;--c6:#9887ef;--c7:#eb6263}
+		checks-chart fieldset{display:flex;width:fit-content;margin:0 0 .75rem;padding:0;border:1px solid var(--line);border-radius:4px}
+		checks-chart fieldset label{position:relative;margin:0;padding:.4rem 1rem;font-size:.8rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+		checks-chart fieldset label + label{border-left:1px solid var(--line)}
+		checks-chart fieldset label:hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
+		checks-chart fieldset label:has(:checked){background:color-mix(in srgb,var(--text) 12%,transparent)}
+		checks-chart fieldset label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+		checks-chart fieldset input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+		checks-chart .plot{position:relative;height:16rem}
+		main:not(:has(.room-layout)) checks-chart .plot{height:min(32rem,60vh)}
+		checks-chart ul{list-style:none;display:flex;flex-wrap:wrap;gap:.25rem .5rem;margin:.5rem 0 0;padding:0}
+		checks-chart li button{display:flex;align-items:center;gap:.35rem;padding:.15rem .35rem;border:0;border-radius:4px;background:none;color:var(--text);font:inherit;font-size:.9em;cursor:pointer}
+		checks-chart li button:hover{background:var(--bg)}
+		checks-chart li button[aria-pressed="false"]{opacity:.5;text-decoration:line-through}
+		checks-chart li i{width:18px;border-top:3px solid}
+		checks-chart .busiest{margin:.5rem 0 0}
+	</style>
+}
+
+templ noSuchPage() {
+	<p>No such page.</p>
+}

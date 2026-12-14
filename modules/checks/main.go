@@ -1,14 +1,17 @@
 // Checks over time: each player's cumulative checks, drawn only over the time the room was awake
-// and recorded, with the busiest hour below.
+// and recorded, with the busiest hour below. assets/checks.js draws it, from /data and the messages.
 package main
 
 import (
+	"embed"
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	"github.com/extism/go-pdk"
 
 	"github.com/bloomyindev/ilots-manager/modules/sdk"
+	"github.com/bloomyindev/ilots-manager/modules/sdk/assets"
 	"github.com/bloomyindev/ilots-manager/modules/sdk/render"
 )
 
@@ -96,10 +99,36 @@ func (st *state) seen(t int64) {
 	}
 }
 
+func (st *state) count() int {
+	n := 0
+	for _, checks := range st.Checks {
+		n += len(checks)
+	}
+	return n
+}
+
+// checkMessage tells the open pages about one check. A page that gets any N but the one after its
+// own has missed some.
+type checkMessage struct {
+	N    int   `json:"n"`
+	Slot int   `json:"slot"`
+	Time int64 `json:"t"`
+}
+
+// nowMessage tells them the room is still awake, and reloadMessage that the sessions changed.
+type nowMessage struct {
+	Now int64 `json:"now"`
+}
+
+type reloadMessage struct {
+	Reload bool `json:"reload"`
+}
+
 //go:wasmexport manifest
 func manifest() int32 {
-	_ = pdk.OutputJSON(sdk.Manifest{Name: "Checks over time", Version: "1.1.0",
-		Events: []string{"ItemSend", "RoomWake", "RoomSleep", "ObserverGap"}, Panel: true, Tick: 30,
+	_ = pdk.OutputJSON(sdk.Manifest{Name: "Checks over time", Version: "2.0.0",
+		Events: []string{"ItemSend", "RoomWake", "RoomSleep", "ObserverGap"}, Panel: true, Routes: true, Tick: 30,
+		Scripts:  []string{"chart.umd.min.js", "checks.js"},
 		Commands: []sdk.Command{{Name: "checks", Help: "Checks per player"}}})
 	return 0
 }
@@ -134,6 +163,11 @@ func onEvent() int32 {
 	}
 	st.seen(t)
 	save(st)
+	if in.Event.Type == "ItemSend" {
+		sdk.Send(checkMessage{N: st.count(), Slot: p.Item.Player, Time: t})
+	} else {
+		sdk.Send(reloadMessage{Reload: true})
+	}
 	_ = pdk.OutputJSON([]sdk.Action{})
 	return 0
 }
@@ -148,8 +182,40 @@ func onTick() int32 {
 		return 1
 	}
 	sdk.KVSet("now", []byte(strconv.FormatInt(in.Now, 10)))
+	sdk.Send(nowMessage{Now: in.Now})
 	_ = pdk.OutputJSON([]sdk.Action{})
 	return 0
+}
+
+// player is a line of the chart.
+type player struct {
+	Slot int    `json:"slot"`
+	Name string `json:"name"`
+	// Total is how many locations their world holds, 0 when unknown.
+	Total  int     `json:"total"`
+	Mine   bool    `json:"mine"`
+	Checks []int64 `json:"checks"`
+}
+
+// chart is everything assets/checks.js draws; N is the last checkMessage's it includes.
+type chart struct {
+	N        int       `json:"n"`
+	Sessions []session `json:"sessions"`
+	Players  []player  `json:"players"`
+}
+
+func newChart(st state, room sdk.Room, viewer sdk.Viewer) chart {
+	out := chart{N: st.count(), Sessions: append([]session{}, st.Sessions...), Players: []player{}}
+	for _, s := range room.Slots {
+		if s.Type != "player" {
+			continue
+		}
+		checks := append([]int64{}, st.Checks[s.Slot]...)
+		slices.Sort(checks)
+		out.Players = append(out.Players, player{Slot: s.Slot, Name: s.Name, Total: s.Locations,
+			Mine: slices.Contains(viewer.Slots, s.Slot), Checks: checks})
+	}
+	return out
 }
 
 //go:wasmexport panel
@@ -159,11 +225,42 @@ func panel() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	st := load()
-	if now, err := strconv.ParseInt(string(sdk.KVGet("now")), 10, 64); err == nil {
-		st.seen(now)
+	pdk.OutputString(render.HTML(checksChart(in.Room.Base)))
+	return 0
+}
+
+//go:wasmexport handle_route
+func handleRoute() int32 {
+	var in sdk.Request
+	if err := pdk.InputJSON(&in); err != nil {
+		pdk.SetError(err)
+		return 1
 	}
-	pdk.OutputString(render.HTML(checksPanel(st, chartPlayers(st, in.Room, in.Viewer))))
+	switch in.Path {
+	case "/":
+		_ = pdk.OutputJSON(sdk.Response{Status: 200, HTML: render.HTML(checksChart(in.Room.Base))})
+	case "/data":
+		st := load()
+		if now, err := strconv.ParseInt(string(sdk.KVGet("now")), 10, 64); err == nil {
+			st.seen(now)
+		}
+		data, _ := json.Marshal(newChart(st, in.Room, in.Viewer))
+		_ = pdk.OutputJSON(sdk.Response{Status: 200, ContentType: "application/json", Body: string(data)})
+	default:
+		_ = pdk.OutputJSON(sdk.Response{Status: 404, HTML: render.HTML(noSuchPage())})
+	}
+	return 0
+}
+
+//go:embed assets
+var files embed.FS
+
+//go:wasmexport assets
+func exportAssets() int32 {
+	if err := assets.Output(files); err != nil {
+		pdk.SetError(err)
+		return 1
+	}
 	return 0
 }
 

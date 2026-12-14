@@ -190,11 +190,14 @@ ABI v1, JSON in, JSON out:
   has bit 4 set, stored per `item.player`, `receiving` slot and the name of the event's item part. A
   trap found in its own world counts as received, not sent. `!traps` answers the totals to the
   sender only, without the item-link groups.
-- `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world) as an
-  SVG, with the busiest hour below. Its x axis only spans what was recorded: `RoomWake`,
-  `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and no line crosses a break.
-  A release or collect sends every remaining location at once, so it shows as a jump. `!checks`
-  answers each player's total to the sender only, highest first.
+- `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world), as a
+  share of their own locations or as a count, with the busiest hour below. Its x axis only spans what
+  was recorded: `RoomWake`, `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and
+  no line crosses a break. A release or collect sends every remaining location at once, so it shows
+  as a jump. `!checks` answers each player's total to the sender only, highest first.
+- Its `assets/checks.js` draws with Chart.js (vendored next to it), from the module's `/data` route
+  once, then from messages: `{n, slot, t}` for a check, `n` being the room's total, so a page that
+  gets any but the next one loads `/data` again; `{now}` on a tick; `{reload}` when a session changes.
 - `modules/helpers` counts the items players find for each other (`ItemSend`), as a grid on its own
   page; the box on the room page has the top three and a button to it. Traps are counted apart, on
   the same page with `?show=traps`. Items found for oneself don't count. After a `Release` every send
