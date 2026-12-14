@@ -324,6 +324,14 @@ func TestSend(t *testing.T) {
 	}
 }
 
+func TestRouteBody(t *testing.T) {
+	h, _, room, _ := setupProbe(t, nil)
+	_, resp, err := h.Route(context.Background(), room, "probe", Request{Method: "GET", Path: "/json"})
+	if err != nil || resp != (Response{Status: 200, ContentType: "application/json", Body: "{}"}) {
+		t.Errorf("response = %+v, %v", resp, err)
+	}
+}
+
 func TestRoomState(t *testing.T) {
 	h, _, room, _ := setupProbe(t, nil)
 	h.Running = func(string) bool { return true }

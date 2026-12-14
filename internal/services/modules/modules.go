@@ -733,6 +733,9 @@ type Request struct {
 type Response struct {
 	Status int    `json:"status"`
 	HTML   string `json:"html"`
+	// ContentType, when set, has Body sent as is, with no page around it.
+	ContentType string `json:"content_type"`
+	Body        string `json:"body"`
 }
 
 // Route returns ErrNoSuchModule for a module the room did not enable or that has no routes.

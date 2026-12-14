@@ -128,7 +128,7 @@ ABI v1, JSON in, JSON out:
 | `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
-| `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
+| `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}`, or `{status, content_type, body}` sent without the page around it |
 | `transform_bounce` | `{room, slot, bounce}` | `{bounce}` or `{drop: true}` |
 | `on_command` | `{room, slot, command, args, now}` | `[actions]` |
 | `assets` | none | `{path: content in base64}`; optional |

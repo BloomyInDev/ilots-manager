@@ -453,6 +453,13 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
+	if resp.ContentType != "" {
+		w.Header().Set("Content-Type", resp.ContentType)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(resp.Status)
+		_, _ = io.WriteString(w, resp.Body)
+		return
+	}
 	render(w, r, resp.Status, templates.ModulePage(room, m, resp.HTML))
 }
 

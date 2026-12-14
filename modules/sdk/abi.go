@@ -121,7 +121,10 @@ type Request struct {
 
 type Response struct {
 	Status int    `json:"status"`
-	HTML   string `json:"html"`
+	HTML   string `json:"html,omitempty"`
+	// ContentType, when set, has Body sent as is, with no page around it.
+	ContentType string `json:"content_type,omitempty"`
+	Body        string `json:"body,omitempty"`
 }
 
 // BounceInput is a Bounce a player sent, before MultiServer delivers it.
