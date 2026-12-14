@@ -348,7 +348,14 @@ templ playersCard(v RoomView) {
 
 templ moduleCard(roomID string, p modules.Panel) {
 	<section class="panel module-panel" data-module={ p.Module.ID } data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID } data-scripted?={ len(p.Module.Scripts) > 0 }>
-		<h2>{ p.Module.Name }</h2>
+		<div class="module-head">
+			<h2>{ p.Module.Name }</h2>
+			if p.Module.Routes {
+				<a class="open-page" href={ templ.SafeURL("/rooms/" + roomID + "/m/" + p.Module.ID + "/") } title="Open its page" aria-label={ "Open the page of " + p.Module.Name }>
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"></path></svg>
+				</a>
+			}
+		</div>
 		<div class="module-body">
 			@templ.Raw(p.HTML)
 		</div>
