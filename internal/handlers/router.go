@@ -21,6 +21,8 @@ func (h *Handlers) Router(static fs.FS) http.Handler {
 	r.Method(http.MethodGet, "/static/*", assets)
 	r.Method(http.MethodHead, "/static/*", assets)
 
+	r.Get("/modules/{module}/{hash}/*", h.moduleAsset)
+
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	if h.Metrics != nil {
 		r.Method(http.MethodGet, "/metrics", h.Metrics)

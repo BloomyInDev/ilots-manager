@@ -41,7 +41,10 @@
 	// live.js sends the changed modules, or null when the stream opens: anything may have been missed.
 	document.addEventListener("live:tiles", function (e) {
 		panels.forEach(function (panel) {
-			if (!e.detail || e.detail.includes(panel.dataset.module)) refresh(panel);
+			if (e.detail && !e.detail.includes(panel.dataset.module)) return;
+			// A module with a script keeps its own box fresh.
+			if ("scripted" in panel.dataset) panel.dispatchEvent(new CustomEvent("module:stale"));
+			else refresh(panel);
 		});
 	});
 })();

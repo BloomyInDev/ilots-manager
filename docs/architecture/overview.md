@@ -124,13 +124,14 @@ ABI v1, JSON in, JSON out:
 
 | Export | Input | Output |
 |---|---|---|
-| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}]}` |
+| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}], scripts: [files]}` |
 | `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
 | `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
 | `transform_bounce` | `{room, slot, bounce}` | `{bounce}` or `{drop: true}` |
 | `on_command` | `{room, slot, command, args, now}` | `[actions]` |
+| `assets` | none | `{path: content in base64}`; optional |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
@@ -149,6 +150,13 @@ ABI v1, JSON in, JSON out:
   `kv_set(key, value)`, scoped to module and room; `room_state() -> {running, players: [{slot,
   online, goal}]}`, the room as it is now, even while a replay feeds old events; `send(json)`, a
   message to the module's box on every page open on the room. Logging is Extism's own `log`.
+- `assets` is called once, at load: the host keeps the files in memory, gzipped too, and serves them
+  at `/modules/{module}/{hash}/{path}`, cached for good since the hash is the content's. Anyone can
+  fetch them, with no room password: code only. Our modules embed an `assets/` directory.
+- `scripts` names the assets loaded, in order, by the room page and the module's own pages. A module
+  with one owns its box: `kv_set` no longer refreshes it. Where a `tiles` event would have, when the
+  stream opens or a replay ends, its `.module-panel` gets a `module:stale` DOM event. A `<script>` in a
+  panel's HTML may never run, so a script defines a custom element, which starts however it is inserted.
 - A `send` reaches the box as a `module:message` DOM event on its `.module-panel`, `detail` being the
   JSON. Everyone in the room gets the same one, so it never holds anything private to a viewer. It is
   dropped during a replay and from `panel`. A page that falls 256 messages behind loses them and gets

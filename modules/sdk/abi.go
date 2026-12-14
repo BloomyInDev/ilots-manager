@@ -18,6 +18,9 @@ type Manifest struct {
 	BounceFailure string `json:"bounce_failure,omitempty"`
 	// Commands are the chat commands on_command answers.
 	Commands []Command `json:"commands,omitempty"`
+	// Scripts are the assets loaded, in order, by the pages showing this module. The host then
+	// leaves the panel alone: the script keeps it fresh, from Send and the events overview.md lists.
+	Scripts []string `json:"scripts,omitempty"`
 }
 
 // Command is typed !name in the game chat. The host refuses MultiServer's own names, and a name

@@ -277,6 +277,11 @@ templ RoomPage(v RoomView) {
 		<script src="/static/js/copy.js" defer></script>
 		<script src="/static/js/live.js" defer></script>
 		<script src="/static/js/panels.js" defer></script>
+		for _, id := range v.Cards {
+			if p, ok := v.Panels[id]; ok {
+				@moduleScripts(p.Module)
+			}
+		}
 	}
 }
 
@@ -342,12 +347,18 @@ templ playersCard(v RoomView) {
 }
 
 templ moduleCard(roomID string, p modules.Panel) {
-	<section class="panel module-panel" data-module={ p.Module.ID } data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID }>
+	<section class="panel module-panel" data-module={ p.Module.ID } data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID } data-scripted?={ len(p.Module.Scripts) > 0 }>
 		<h2>{ p.Module.Name }</h2>
 		<div class="module-body">
 			@templ.Raw(p.HTML)
 		</div>
 	</section>
+}
+
+templ moduleScripts(m *modules.Module) {
+	for _, src := range m.ScriptURLs() {
+		<script src={ src } defer></script>
+	}
 }
 
 templ cardButton(roomID, card, action, label, aria string, disabled bool) {
@@ -489,14 +500,15 @@ templ RoomManage(v ManageView) {
 	}
 }
 
-templ ModulePage(room models.Room, name, html string) {
-	@Layout(name + " · " + room.Name) {
+templ ModulePage(room models.Room, m *modules.Module, html string) {
+	@Layout(m.Name + " · " + room.Name) {
 		<div class="room-head">
 			@roomCrumbs(room)
-			<h1>{ name }</h1>
+			<h1>{ m.Name }</h1>
 		</div>
 		<section class="panel module-panel">
 			@templ.Raw(html)
 		</section>
+		@moduleScripts(m)
 	}
 }

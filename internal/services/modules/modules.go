@@ -45,6 +45,8 @@ type Manifest struct {
 	BounceFailure Policy `json:"bounce_failure"`
 	// Commands are the chat commands on_command answers.
 	Commands []Command `json:"commands"`
+	// Scripts are the assets the module's pages load, in order.
+	Scripts []string `json:"scripts"`
 }
 
 // minTick keeps a module from calling itself in a loop in every room.
@@ -58,6 +60,9 @@ type Module struct {
 	// sem serializes calls, so a module's read-modify-write on its storage never interleaves. A
 	// channel and not a mutex: a bounce must give up waiting at its own timeout.
 	sem chan struct{}
+
+	assets     map[string]Asset
+	assetsHash string
 
 	statsMu sync.Mutex
 	stats   Stats
@@ -297,6 +302,10 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		_ = compiled.Close(ctx)
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
+	if err := m.loadAssets(ctx); err != nil {
+		_ = compiled.Close(ctx)
+		return nil, fmt.Errorf("read assets: %w", err)
+	}
 	m.Name = cmp.Or(m.Name, m.ID)
 	if err := h.checkCommands(m.Commands); err != nil {
 		_ = compiled.Close(ctx)
@@ -405,7 +414,8 @@ func (h *Host) hostFunctions() []extism.HostFunction {
 				slog.Error("module kv_set", "module", sc.module, "room", sc.room, "err", err)
 				return
 			}
-			if !sc.quiet {
+			// A script follows its box's changes itself, through send.
+			if m, err := h.module(sc.module); err == nil && !sc.quiet && len(m.Scripts) == 0 {
 				h.tileChanged(sc.room, sc.module)
 			}
 		}, []extism.ValueType{extism.ValueTypePTR, extism.ValueTypePTR}, nil)

@@ -56,7 +56,16 @@ func manifest() int32 {
 		}
 		m["commands"] = list
 	}
+	if scripts, ok := pdk.GetConfig("scripts"); ok {
+		m["scripts"] = strings.Split(scripts, ",")
+	}
 	_ = pdk.OutputJSON(m)
+	return 0
+}
+
+//go:wasmexport assets
+func assets() int32 {
+	_ = pdk.OutputJSON(map[string][]byte{"probe.js": []byte(strings.Repeat("// probe\n", 100)), "tiny.css": []byte("a{}")})
 	return 0
 }
 

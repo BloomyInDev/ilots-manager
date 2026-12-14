@@ -453,7 +453,25 @@ func (h *Handlers) moduleRoute(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	render(w, r, resp.Status, templates.ModulePage(room, m.Name, resp.HTML))
+	render(w, r, resp.Status, templates.ModulePage(room, m, resp.HTML))
+}
+
+// moduleAsset is open to anyone: a module's files are code, the same in every room.
+func (h *Handlers) moduleAsset(w http.ResponseWriter, r *http.Request) {
+	a, ok := h.Modules.Asset(chi.URLParam(r, "module"), chi.URLParam(r, "hash"), chi.URLParam(r, "*"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", a.Type)
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Vary", "Accept-Encoding")
+	data := a.Data
+	if a.Gzip != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		data = a.Gzip
+	}
+	_, _ = w.Write(data)
 }
 
 // modulePanel renders one module's box again, for a room page told it changed.

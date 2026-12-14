@@ -31,7 +31,7 @@ func KVGet(key string) []byte {
 	return mem.ReadBytes()
 }
 
-// KVSet also makes the open room pages load this module's box again.
+// KVSet also makes the open room pages load this module's box again, unless it has Scripts.
 func KVSet(key string, value []byte) {
 	k, v := pdk.AllocateString(key), pdk.AllocateBytes(value)
 	defer k.Free()
