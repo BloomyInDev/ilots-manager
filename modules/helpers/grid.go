@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -29,24 +30,38 @@ type grid struct {
 	Receivers []slot
 	Rows      []row
 	Most      int
-	Bulk      int
+	// Bulk is how many a release or a collect sent; WithBulk says the counts include them.
+	Bulk     int
+	WithBulk bool
 }
 
-func newGrid(t tally, room sdk.Room, viewer sdk.Viewer) grid {
-	received := map[int]bool{}
-	for _, to := range t.Sent {
-		for slot := range to {
-			received[slot] = true
+func newGrid(t tally, withBulk bool, room sdk.Room, viewer sdk.Viewer) grid {
+	g := grid{WithBulk: withBulk}
+	sent, received := sends{}, map[int]bool{}
+	include := func(from, to, n int) {
+		sent.add(from, to, n)
+		received[to] = true
+	}
+	for from, to := range t.Sent {
+		for slot, n := range to {
+			include(from, slot, n)
 		}
 	}
-	g := grid{Bulk: t.Bulk}
+	for from, to := range t.Bulk {
+		for slot, n := range to {
+			g.Bulk += n
+			if withBulk {
+				include(from, slot, n)
+			}
+		}
+	}
 	for _, s := range room.Slots {
 		if received[s.Slot] {
 			g.Receivers = append(g.Receivers, slot{s, viewer.Plays(s.Slot)})
 		}
 	}
 	for _, s := range room.Slots {
-		to := t.Sent[s.Slot]
+		to := sent[s.Slot]
 		if len(to) == 0 {
 			continue
 		}
@@ -92,6 +107,18 @@ func (g grid) top() (names string, total, tied int) {
 	return strings.Join(out, ", "), total, len(out)
 }
 
+func pageURL(base string, traps, bulk bool) string {
+	q := url.Values{}
+	if traps {
+		q.Set("show", "traps")
+	}
+	if bulk {
+		q.Set("bulk", "1")
+	}
+	u := url.URL{Path: base + "/", RawQuery: q.Encode()}
+	return u.String()
+}
+
 // count is "1 trap" or "3 traps".
 func count(n int, noun string) string {
 	if n == 1 {
@@ -106,7 +133,11 @@ func (g grid) notes(noun, excluded string) string {
 		notes = append(notes, fmt.Sprintf("Names in italics are item links: each %s reaches all the members, and counts once.", noun))
 	}
 	if g.Bulk > 0 {
-		notes = append(notes, count(g.Bulk, noun)+" sent by a release or a collect left out.")
+		verb := "left out"
+		if g.WithBulk {
+			verb = "included"
+		}
+		notes = append(notes, count(g.Bulk, noun)+" sent by a release or a collect "+verb+".")
 	}
 	return strings.Join(notes, " ")
 }
