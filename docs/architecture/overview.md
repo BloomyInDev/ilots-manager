@@ -97,7 +97,8 @@ Connects to its room like a tracker client:
   of the replay. Nothing is resent: the page fetches every box each time the stream opens. A panel
   that shows only `room_state` would not refresh by itself.
 - A `module` event is `{module, data}`, a message a module sent its box (Modules, `send`).
-- The page's cards are Players, Activity, then one per enabled module with a panel. A manager reorders
+- The page's cards are Players, Activity, then one per enabled module with a panel, whose header links
+  to the module's page when it has routes: a panel needs no link of its own. A manager reorders
   or hides them per room on the manage page (`internal/services/cards`). Hiding is display only: the
   module keeps running, its routes stay open, and `/live` still carries the feed.
 - Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,
@@ -199,7 +200,7 @@ ABI v1, JSON in, JSON out:
   once, then from messages: `{n, slot, t}` for a check, `n` being the room's total, so a page that
   gets any but the next one loads `/data` again; `{now}` on a tick; `{reload}` when a session changes.
 - `modules/helpers` counts the items players find for each other (`ItemSend`), as a grid on its own
-  page; the box on the room page has the top three and a button to it. Traps are counted apart, on
+  page; the box on the room page has the top three. Traps are counted apart, on
   the same page with `?show=traps`. Items found for oneself don't count. After a `Release` every send
   from that world is part of it, and after a `Collect` every send to that slot: those are only
   totalled. An item link only ever receives, so it is a column, and one send to it counts once,

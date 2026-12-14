@@ -106,7 +106,7 @@ func panel() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	pdk.OutputString(render.HTML(helpersPanel(newGrid(load().Items, in.Room, in.Viewer), in.Room.Base)))
+	pdk.OutputString(render.HTML(helpersPanel(newGrid(load().Items, in.Room, in.Viewer))))
 	return 0
 }
 

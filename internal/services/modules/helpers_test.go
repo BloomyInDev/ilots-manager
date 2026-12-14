@@ -105,7 +105,7 @@ func TestHelpers(t *testing.T) {
 	checkTraps("replayed")
 
 	panels := h.Panels(ctx, room, Viewer{})
-	if len(panels) != 1 || !strings.Contains(panels[0].HTML, `href="/rooms/abc/m/helpers/"`) {
-		t.Errorf("panel has no button to the page: %+v", panels)
+	if len(panels) != 1 || !strings.Contains(panels[0].HTML, "Top helpers") {
+		t.Errorf("panel without the ranking: %+v", panels)
 	}
 }

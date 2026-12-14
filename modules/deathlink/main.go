@@ -150,7 +150,7 @@ func panel() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	pdk.OutputString(render.HTML(deathsPanel(ranking(load()), in.Room.Base)))
+	pdk.OutputString(render.HTML(deathsPanel(ranking(load()))))
 	return 0
 }
 

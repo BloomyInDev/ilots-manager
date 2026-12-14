@@ -98,7 +98,7 @@ func panel() int32 {
 		pdk.SetError(err)
 		return 1
 	}
-	pdk.OutputString(render.HTML(groupsPanel(membership(load(), in.Room), in.Room.Base)))
+	pdk.OutputString(render.HTML(groupsPanel(membership(load(), in.Room))))
 	return 0
 }
 
