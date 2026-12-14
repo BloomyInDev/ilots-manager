@@ -15,6 +15,9 @@ func kvSet(key, value uint64)
 //go:wasmimport extism:host/user room_state
 func roomState() uint64
 
+//go:wasmimport extism:host/user send
+func send(data uint64)
+
 // KVGet reads a key of this module's storage in this room; nil when it was never set.
 func KVGet(key string) []byte {
 	k := pdk.AllocateString(key)
@@ -28,6 +31,7 @@ func KVGet(key string) []byte {
 	return mem.ReadBytes()
 }
 
+// KVSet also makes the open room pages load this module's box again, unless it has Scripts.
 func KVSet(key string, value []byte) {
 	k, v := pdk.AllocateString(key), pdk.AllocateBytes(value)
 	defer k.Free()
@@ -42,4 +46,16 @@ func State() RoomState {
 	var st RoomState
 	_ = json.Unmarshal(mem.ReadBytes(), &st)
 	return st
+}
+
+// Send hands v, as JSON, to this module's box on every page open on the room: never put in it what
+// only some viewers may see. It is dropped during a replay and from panel.
+func Send(v any) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	mem := pdk.AllocateBytes(data)
+	defer mem.Free()
+	send(mem.Offset())
 }

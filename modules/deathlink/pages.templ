@@ -5,12 +5,11 @@ import (
 	"time"
 )
 
-templ deathsPanel(counts []count, base string) {
+templ deathsPanel(counts []count) {
 	if len(counts) == 0 {
 		@nobodyDied()
 	} else {
 		@countsTable(counts)
-		<p><a href={ base + "/" }>Every death</a></p>
 	}
 }
 

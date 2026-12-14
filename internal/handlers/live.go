@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/bloomyindev/ilots-manager/internal/models"
+	"github.com/bloomyindev/ilots-manager/internal/services/live"
 	"github.com/bloomyindev/ilots-manager/internal/templates"
 )
 
@@ -16,7 +18,8 @@ import (
 const livePing = 30 * time.Second
 
 // roomLive streams the room page's changes: "feed" events carry new lines, "status" events who is
-// online. It never wakes the room.
+// online, "tiles" events the modules whose box to load again and "module"
+// events what a module sent its box. It never wakes the room.
 func (h *Handlers) roomLive(w http.ResponseWriter, r *http.Request) {
 	room, _, ok := h.loadRoom(w, r)
 	if !ok {
@@ -33,7 +36,7 @@ func (h *Handlers) roomLive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Subscribe before the first send, so nothing that happens in between is missed.
-	changes, cancel := h.Live.Subscribe(room.ID)
+	sub, cancel := h.Live.Subscribe(room.ID)
 	defer cancel()
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -48,6 +51,9 @@ func (h *Handlers) roomLive(w http.ResponseWriter, r *http.Request) {
 		if err := h.sendLive(w, r, room, &last, &lastStatus); err != nil {
 			return
 		}
+		if err := sendModules(w, sub); err != nil {
+			return
+		}
 		if err := rc.Flush(); err != nil {
 			return
 		}
@@ -56,13 +62,30 @@ func (h *Handlers) roomLive(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-h.Live.Done():
 			return
-		case <-changes:
+		case <-sub.C:
 		case <-ping.C:
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return
 			}
 		}
 	}
+}
+
+func sendModules(w io.Writer, sub *live.Sub) error {
+	tiles, messages := sub.Take()
+	if len(tiles) > 0 {
+		data, _ := json.Marshal(tiles)
+		if _, err := fmt.Fprintf(w, "event: tiles\ndata: %s\n\n", data); err != nil {
+			return err
+		}
+	}
+	for _, m := range messages {
+		data, _ := json.Marshal(m)
+		if _, err := fmt.Fprintf(w, "event: module\ndata: %s\n\n", data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sendLive writes the lines after *last and the status when it differs from *lastStatus.

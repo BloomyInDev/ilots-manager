@@ -92,6 +92,10 @@ func serve(cfg config.Config) error {
 	}
 	defer mods.Close(context.Background())
 	hub := live.New()
+	mods.TileChanged = hub.TileChanged
+	mods.Send = func(roomID, module string, data json.RawMessage) {
+		hub.Send(roomID, live.Message{Module: module, Data: data})
+	}
 	var obs *observer.Observer
 	stats := metrics.New(metrics.Sources{
 		Rooms: func() (int, error) {
@@ -163,6 +167,7 @@ func serve(cfg config.Config) error {
 	// A tracker visit makes a running room save at most every 10 s, so it lags by that much.
 	trackerSvc := &tracker.Service{Rooms: roomSvc, Exporter: exporter, SaveEvery: 10 * time.Second, SaveWait: 2 * time.Second}
 	feedSvc := &feed.Service{DB: database, Tracker: trackerSvc}
+	mods.Locations = trackerSvc.Locations
 	mods.Describe = func(ctx context.Context, ev models.Event) ([]modules.Part, error) {
 		line, err := feedSvc.Describe(ctx, ev)
 		parts := make([]modules.Part, len(line.Parts))

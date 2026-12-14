@@ -2,9 +2,9 @@ package modules
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -30,7 +30,8 @@ func TestChecksOverTime(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	h := &Host{DB: database, Timeout: 5 * time.Second}
+	h := &Host{DB: database, Timeout: 5 * time.Second,
+		Locations: func(context.Context, string) (map[int]int, error) { return map[int]int{1: 40, 2: 60}, nil }}
 	if err := h.Load(ctx, checksDir); err != nil {
 		t.Fatal(err)
 	}
@@ -38,17 +39,43 @@ func TestChecksOverTime(t *testing.T) {
 	if err := h.Enable(ctx, room, "checks"); err != nil {
 		t.Fatal(err)
 	}
-	panel := func(slots ...int) string {
-		t.Helper()
-		html, err := h.Panel(ctx, room, "checks", Viewer{Slots: slots})
-		if err != nil {
-			t.Fatal(err)
+	type player struct {
+		Slot   int
+		Name   string
+		Total  int
+		Mine   bool
+		Checks []int64
+	}
+	var chart struct {
+		N        int
+		Sessions []struct {
+			S, E int64
+			O    bool
 		}
-		return html
+		Players []player
 	}
-	if got := panel(); !strings.Contains(got, "No checks yet.") {
-		t.Errorf("empty panel = %s", got)
+	load := func(slots ...int) {
+		t.Helper()
+		_, resp, err := h.Route(ctx, room, "checks", Request{Method: "GET", Path: "/data", Viewer: Viewer{Slots: slots}})
+		if err == nil {
+			err = json.Unmarshal([]byte(resp.Body), &chart)
+		}
+		if err != nil || resp.ContentType != "application/json" {
+			t.Fatalf("data = %+v, %v", resp, err)
+		}
 	}
+	if html, err := h.Panel(ctx, room, "checks", Viewer{}); err != nil || !strings.Contains(html, `<checks-chart src="/rooms/abc/m/checks/data">`) {
+		t.Errorf("panel = %s, %v", html, err)
+	}
+	urls := h.Modules()[0].ScriptURLs()
+	if len(urls) != 2 || !strings.HasSuffix(urls[0], "/chart.umd.min.js") || !strings.HasSuffix(urls[1], "/checks.js") {
+		t.Errorf("scripts = %v", urls)
+	}
+	if load(); chart.N != 0 || len(chart.Sessions) != 0 || len(chart.Players) != 2 {
+		t.Errorf("empty chart = %+v", chart)
+	}
+	var sent []string
+	h.Send = func(_, _ string, data json.RawMessage) { sent = append(sent, string(data)) }
 	checks := func(want ...string) {
 		t.Helper()
 		if got := h.Command(room.ID, 1, "!checks")(ctx); !slices.Equal(got, want) {
@@ -84,25 +111,23 @@ func TestChecksOverTime(t *testing.T) {
 	check(5*time.Hour+45*time.Minute, 2)
 	h.tick(ctx, h.Modules()[0], room.ID, t0.Add(6*time.Hour))
 
-	got := panel()
-	for _, want := range []string{"Alice <strong>5</strong>", "Bob <strong>2</strong>", "Dec 9 20:00",
-		"Busiest hour: <time datetime=\"2026-12-10T01:01:00Z\">", "<strong>4 checks</strong> <span class=\"muted\">(Alice 3, Bob 1)</span>"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("panel lacks %q:\n%s", want, got)
-		}
+	load(2)
+	ms := func(at time.Duration) int64 { return t0.Add(at).UnixMilli() }
+	alice, bob := chart.Players[0], chart.Players[1]
+	if chart.N != 7 || alice.Name != "Alice" || alice.Total != 40 || alice.Mine || len(alice.Checks) != 5 || alice.Checks[0] != ms(time.Minute) {
+		t.Errorf("n = %d, alice = %+v", chart.N, alice)
 	}
-	if strings.Contains(got, "Link") {
-		t.Errorf("an item link group is drawn: %s", got)
+	if bob.Total != 60 || !bob.Mine || len(bob.Checks) != 2 {
+		t.Errorf("bob = %+v", bob)
 	}
-	if n := strings.Count(got, `class="gap"`); n != 2 {
-		t.Errorf("%d gaps, want the sleep and the lost tracker", n)
-	}
-	alice := regexp.MustCompile(`<path class="line" stroke="var\(--c0\)" d="([^"]*)"`).FindStringSubmatch(got)
-	if alice == nil || strings.Count(alice[1], "M") != 3 {
-		t.Errorf("Alice's line should be three runs, one per recorded stretch: %v", alice)
+	// The sleep and the lost tracker cut the log in three; the last one runs to the tick.
+	if len(chart.Sessions) != 3 || chart.Sessions[0].E != ms(10*time.Minute) || chart.Sessions[1].E != ms(5*time.Hour+10*time.Minute) ||
+		chart.Sessions[2].S != ms(5*time.Hour+40*time.Minute) || chart.Sessions[2].E != ms(6*time.Hour) || !chart.Sessions[2].O {
+		t.Errorf("sessions = %+v", chart.Sessions)
 	}
 
-	if mine := panel(2); !strings.Contains(mine, `checks-ot claimed`) || !strings.Contains(mine, `<path class="line mine" stroke="var(--c1)"`) {
-		t.Errorf("Bob's claimed line is not emphasized: %s", mine)
+	want := []string{`{"reload":true}`, fmt.Sprintf(`{"n":1,"slot":1,"t":%d}`, ms(time.Minute))}
+	if len(sent) != 12 || !slices.Equal(sent[:2], want) || sent[11] != fmt.Sprintf(`{"now":%d}`, ms(6*time.Hour)) {
+		t.Errorf("sent %d messages: %v", len(sent), sent)
 	}
 }

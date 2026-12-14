@@ -981,6 +981,30 @@ tfoot td {
 	margin-bottom: 0.5rem;
 }
 
+.module-head {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.open-page {
+	flex: none;
+	align-self: flex-start;
+	padding: 0.25rem;
+	margin: -0.25rem;
+	color: var(--muted);
+}
+
+.open-page:hover {
+	color: var(--accent);
+}
+
+.open-page svg {
+	display: block;
+	width: 1.125rem;
+	height: 1.125rem;
+}
+
 .module-panel table + p {
 	margin-top: 0.75rem;
 }

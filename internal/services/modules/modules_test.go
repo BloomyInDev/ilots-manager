@@ -289,6 +289,73 @@ func TestTick(t *testing.T) {
 	}
 }
 
+func TestTileChanged(t *testing.T) {
+	h, database, room, _ := setupProbe(t, nil)
+	var changed []string
+	h.TileChanged = func(roomID, module string) { changed = append(changed, roomID+"/"+module) }
+	h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
+	if len(changed) != 1 || changed[0] != "abc/probe" {
+		t.Errorf("an event the module stored changed %v", changed)
+	}
+	addEvent(t, database, "ItemSend", `{}`)
+	changed = nil
+	if err := h.Enable(context.Background(), room, "probe"); err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 {
+		t.Errorf("a replay should change the tile once, at its end: %v", changed)
+	}
+}
+
+func TestSend(t *testing.T) {
+	for msg, want := range map[string]int{`{"n": 1}`: 1, "not JSON": 0} {
+		h, database, room, _ := setupProbe(t, map[string]string{"send": msg})
+		var sent []string
+		h.Send = func(roomID, module string, data json.RawMessage) {
+			sent = append(sent, roomID+"/"+module+" "+string(data))
+		}
+		h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
+		if err := h.Enable(context.Background(), room, "probe"); err != nil {
+			t.Fatal(err)
+		}
+		if len(sent) != want || want == 1 && sent[0] != `abc/probe {"n": 1}` {
+			t.Errorf("sending %s, outside and inside a replay, gave %q", msg, sent)
+		}
+	}
+}
+
+func TestRouteBody(t *testing.T) {
+	h, _, room, _ := setupProbe(t, nil)
+	_, resp, err := h.Route(context.Background(), room, "probe", Request{Method: "GET", Path: "/json"})
+	if err != nil || resp != (Response{Status: 200, ContentType: "application/json", Body: "{}"}) {
+		t.Errorf("response = %+v, %v", resp, err)
+	}
+}
+
+func TestLocations(t *testing.T) {
+	h, database, room, _ := setupProbe(t, nil)
+	h.Locations = func(context.Context, string) (map[int]int, error) { return map[int]int{1: 40, 2: 7}, nil }
+	slots := func(input string) []Slot {
+		t.Helper()
+		var in struct{ Room Room }
+		if err := json.Unmarshal([]byte(input), &in); err != nil || len(in.Room.Slots) != 2 {
+			t.Fatalf("input %s: %v", input, err)
+		}
+		return in.Room.Slots
+	}
+	html, err := h.Panel(context.Background(), room, "probe", Viewer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slots(html); got[0].Locations != 40 || got[1].Locations != 7 {
+		t.Errorf("panel got %+v", got)
+	}
+	h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
+	if got := slots(probeKV(t, h, room, "event")); got[0].Locations != 0 {
+		t.Errorf("on_event got %+v", got)
+	}
+}
+
 func TestRoomState(t *testing.T) {
 	h, _, room, _ := setupProbe(t, nil)
 	h.Running = func(string) bool { return true }

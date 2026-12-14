@@ -277,6 +277,11 @@ templ RoomPage(v RoomView) {
 		<script src="/static/js/copy.js" defer></script>
 		<script src="/static/js/live.js" defer></script>
 		<script src="/static/js/panels.js" defer></script>
+		for _, id := range v.Cards {
+			if p, ok := v.Panels[id]; ok {
+				@moduleScripts(p.Module)
+			}
+		}
 	}
 }
 
@@ -342,12 +347,25 @@ templ playersCard(v RoomView) {
 }
 
 templ moduleCard(roomID string, p modules.Panel) {
-	<section class="panel module-panel" data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID }>
-		<h2>{ p.Module.Name }</h2>
+	<section class="panel module-panel" data-module={ p.Module.ID } data-src={ "/rooms/" + roomID + "/panels/" + p.Module.ID } data-scripted?={ len(p.Module.Scripts) > 0 }>
+		<div class="module-head">
+			<h2>{ p.Module.Name }</h2>
+			if p.Module.Routes {
+				<a class="open-page" href={ templ.SafeURL("/rooms/" + roomID + "/m/" + p.Module.ID + "/") } title="Open its page" aria-label={ "Open the page of " + p.Module.Name }>
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"></path></svg>
+				</a>
+			}
+		</div>
 		<div class="module-body">
 			@templ.Raw(p.HTML)
 		</div>
 	</section>
+}
+
+templ moduleScripts(m *modules.Module) {
+	for _, src := range m.ScriptURLs() {
+		<script src={ src } defer></script>
+	}
 }
 
 templ cardButton(roomID, card, action, label, aria string, disabled bool) {
@@ -489,14 +507,15 @@ templ RoomManage(v ManageView) {
 	}
 }
 
-templ ModulePage(room models.Room, name, html string) {
-	@Layout(name + " · " + room.Name) {
+templ ModulePage(room models.Room, m *modules.Module, html string) {
+	@Layout(m.Name + " · " + room.Name) {
 		<div class="room-head">
 			@roomCrumbs(room)
-			<h1>{ name }</h1>
+			<h1>{ m.Name }</h1>
 		</div>
 		<section class="panel module-panel">
 			@templ.Raw(html)
 		</section>
+		@moduleScripts(m)
 	}
 }

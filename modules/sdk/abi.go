@@ -18,6 +18,9 @@ type Manifest struct {
 	BounceFailure string `json:"bounce_failure,omitempty"`
 	// Commands are the chat commands on_command answers.
 	Commands []Command `json:"commands,omitempty"`
+	// Scripts are the assets loaded, in order, by the pages showing this module. The host then
+	// leaves the panel alone: the script keeps it fresh, from Send and the events overview.md lists.
+	Scripts []string `json:"scripts,omitempty"`
 }
 
 // Command is typed !name in the game chat. The host refuses MultiServer's own names, and a name
@@ -51,6 +54,8 @@ type Slot struct {
 	Game string `json:"game"`
 	// Type is "player", or "group" for an item link.
 	Type string `json:"type"`
+	// Locations is how many the slot's world holds. Only panel and handle_route get it; 0 is unknown.
+	Locations int `json:"locations,omitempty"`
 }
 
 type Viewer struct {
@@ -118,7 +123,10 @@ type Request struct {
 
 type Response struct {
 	Status int    `json:"status"`
-	HTML   string `json:"html"`
+	HTML   string `json:"html,omitempty"`
+	// ContentType, when set, has Body sent as is, with no page around it.
+	ContentType string `json:"content_type,omitempty"`
+	Body        string `json:"body,omitempty"`
 }
 
 // BounceInput is a Bounce a player sent, before MultiServer delivers it.

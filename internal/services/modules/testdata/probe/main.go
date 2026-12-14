@@ -17,6 +17,9 @@ func kvSet(key, value uint64)
 //go:wasmimport extism:host/user room_state
 func roomState() uint64
 
+//go:wasmimport extism:host/user send
+func send(data uint64)
+
 func get(key string) []byte {
 	k := pdk.AllocateString(key)
 	defer k.Free()
@@ -53,7 +56,16 @@ func manifest() int32 {
 		}
 		m["commands"] = list
 	}
+	if scripts, ok := pdk.GetConfig("scripts"); ok {
+		m["scripts"] = strings.Split(scripts, ",")
+	}
 	_ = pdk.OutputJSON(m)
+	return 0
+}
+
+//go:wasmexport assets
+func assets() int32 {
+	_ = pdk.OutputJSON(map[string][]byte{"probe.js": []byte(strings.Repeat("// probe\n", 100)), "tiny.css": []byte("a{}")})
 	return 0
 }
 
@@ -103,6 +115,11 @@ func onEvent() int32 {
 		} `json:"event"`
 	}
 	_ = json.Unmarshal(in, &e)
+	if msg, ok := pdk.GetConfig("send"); ok {
+		mem := pdk.AllocateString(msg)
+		send(mem.Offset())
+		mem.Free()
+	}
 	if say, _ := pdk.GetConfig("say"); say == "1" {
 		_ = pdk.OutputJSON([]map[string]string{{"type": "say", "text": e.Event.Text}})
 		return 0
@@ -152,6 +169,10 @@ func handleRoute() int32 {
 	if req.Path == "/fail" {
 		pdk.SetErrorString("asked to fail")
 		return 1
+	}
+	if req.Path == "/json" {
+		_ = pdk.OutputJSON(map[string]any{"content_type": "application/json", "body": "{}"})
+		return 0
 	}
 	html := string(in)
 	if key, ok := strings.CutPrefix(req.Path, "/kv/"); ok {

@@ -90,9 +90,15 @@ Connects to its room like a tracker client:
 - The room page follows `/rooms/{id}/live`, a server-sent event stream: `feed` events carry new
   activity lines (their `id` is the last event's, so a reconnect resumes), `status` events who is
   online and the room's state (asleep, starting, running) with its connect box rendered. `internal/services/live` wakes each stream when its room
-  logs an event, someone's presence changes, or the room starts or stops. Module boxes are not
-  in the stream: the page fetches each again from `/rooms/{id}/panels/{module}` every 15 s.
-- The page's cards are Players, Activity, then one per enabled module with a panel. A manager reorders
+  logs an event, someone's presence changes, or the room starts or stops.
+- A `tiles` event lists the modules whose box changed, without its HTML, since a panel is rendered
+  per viewer: the page fetches it from `/rooms/{id}/panels/{module}`, at most every 3 s per box. A
+  `kv_set` is what marks a box changed, except during a replay or from `panel` itself; so is the end
+  of the replay. Nothing is resent: the page fetches every box each time the stream opens. A panel
+  that shows only `room_state` would not refresh by itself.
+- A `module` event is `{module, data}`, a message a module sent its box (Modules, `send`).
+- The page's cards are Players, Activity, then one per enabled module with a panel, whose header links
+  to the module's page when it has routes: a panel needs no link of its own. A manager reorders
   or hides them per room on the manage page (`internal/services/cards`). Hiding is display only: the
   module keeps running, its routes stay open, and `/live` still carries the feed.
 - Logged: every `PrintJSON` under its `type` (`Text` when untyped), except `Tutorial`,
@@ -119,19 +125,23 @@ ABI v1, JSON in, JSON out:
 
 | Export | Input | Output |
 |---|---|---|
-| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}]}` |
+| `manifest` | none | `{name, version, events: [types], panel: bool, routes: bool, tick: seconds, bounce_tags: [tags], bounce_failure, commands: [{name, args, help}], scripts: [files]}` |
 | `on_event` | `{room, event: {id, ts, type, payload, text, parts}, replay}` | `[actions]` |
 | `on_tick` | `{room, now}` | `[actions]` |
 | `panel` | `{room, viewer}` | HTML for the box on the room page |
-| `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}` |
+| `handle_route` | `{method, path, query, form, room, viewer}` | `{status, html}`, or `{status, content_type, body}` sent without the page around it |
 | `transform_bounce` | `{room, slot, bounce}` | `{bounce}` or `{drop: true}` |
 | `on_command` | `{room, slot, command, args, now}` | `[actions]` |
+| `assets` | none | `{path: content in base64}`; optional |
 
 - Routes live under `/rooms/{id}/m/{module}/...`. The host checks the room password session
   before calling the module.
 - `room` is `{id, name, base, slots: [{slot, name, game, type}]}`, `base` being the module's route
   prefix in that room. `ts` is Unix milliseconds; `payload` is the packet as the observer (or, for a
   `DeathLink`, the proxy) logged it.
+- For `panel` and `handle_route` only, a slot also has `locations`, how many its world holds (absent
+  when unknown, and for an item-link group). The count comes from the tracker, whose lock a save can
+  hold for seconds: a bounce can't wait for it.
 - `viewer` is `{manager, slots}`: `manager` is true for the room's owner and admins, so a module
   can show them a settings form; `slots` are the ones the visitor marked as theirs on the room
   page, which anyone can claim. Anyone with the room password can still post to a module route: a module checks
@@ -142,8 +152,19 @@ ABI v1, JSON in, JSON out:
   whose world holds the item or location.
 - Host functions (namespace `extism:host/user`): `kv_get(key) -> value` (0 when unset) and
   `kv_set(key, value)`, scoped to module and room; `room_state() -> {running, players: [{slot,
-  online, goal}]}`, the room as it is now, even while a replay feeds old events. Logging is
-  Extism's own `log`.
+  online, goal}]}`, the room as it is now, even while a replay feeds old events; `send(json)`, a
+  message to the module's box on every page open on the room. Logging is Extism's own `log`.
+- `assets` is called once, at load: the host keeps the files in memory, gzipped too, and serves them
+  at `/modules/{module}/{hash}/{path}`, cached for good since the hash is the content's. Anyone can
+  fetch them, with no room password: code only. Our modules embed an `assets/` directory.
+- `scripts` names the assets loaded, in order, by the room page and the module's own pages. A module
+  with one owns its box: `kv_set` no longer refreshes it. Where a `tiles` event would have, when the
+  stream opens or a replay ends, its `.module-panel` gets a `module:stale` DOM event. A `<script>` in a
+  panel's HTML may never run, so a script defines a custom element, which starts however it is inserted.
+- A `send` reaches the box as a `module:message` DOM event on its `.module-panel`, `detail` being the
+  JSON. Everyone in the room gets the same one, so it never holds anything private to a viewer. It is
+  dropped during a replay and from `panel`. A page that falls 256 messages behind loses them and gets
+  a `tiles` event instead.
 - Actions v1: `{"type": "say", "text": ...}`, a `[Server]:` chat line in the room. A leading `/`
   is stripped, so a module can never run a console command. `{"type": "reply", "text": ...}`, from
   `on_command` only, is a `PrintJSON` (`CommandResult`) to the connection that typed the command.
@@ -170,13 +191,16 @@ ABI v1, JSON in, JSON out:
   has bit 4 set, stored per `item.player`, `receiving` slot and the name of the event's item part. A
   trap found in its own world counts as received, not sent. `!traps` answers the totals to the
   sender only, without the item-link groups.
-- `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world) as an
-  SVG, with the busiest hour below. Its x axis only spans what was recorded: `RoomWake`,
-  `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and no line crosses a break.
-  A release or collect sends every remaining location at once, so it shows as a jump. `!checks`
-  answers each player's total to the sender only, highest first.
+- `modules/checks` charts each player's cumulative checks (one `ItemSend` from their world), as a
+  share of their own locations or as a count, with the busiest hour below. Its x axis only spans what
+  was recorded: `RoomWake`, `RoomSleep` and `ObserverGap` cut it into stretches laid end to end, and
+  no line crosses a break. A release or collect sends every remaining location at once, so it shows
+  as a jump. `!checks` answers each player's total to the sender only, highest first.
+- Its `assets/checks.js` draws with Chart.js (vendored next to it), from the module's `/data` route
+  once, then from messages: `{n, slot, t}` for a check, `n` being the room's total, so a page that
+  gets any but the next one loads `/data` again; `{now}` on a tick; `{reload}` when a session changes.
 - `modules/helpers` counts the items players find for each other (`ItemSend`), as a grid on its own
-  page; the box on the room page has the top three and a button to it. Traps are counted apart, on
+  page; the box on the room page has the top three. Traps are counted apart, on
   the same page with `?show=traps`. Items found for oneself don't count. After a `Release` every send
   from that world is part of it, and after a `Collect` every send to that slot: those are only
   totalled. An item link only ever receives, so it is a column, and one send to it counts once,

@@ -2,7 +2,7 @@ package main
 
 import "fmt"
 
-templ helpersPanel(g grid, base string) {
+templ helpersPanel(g grid) {
 	if len(g.Rows) == 0 {
 		<p class="muted">Nobody has sent anyone an item yet.</p>
 	} else {
@@ -29,7 +29,6 @@ templ helpersPanel(g grid, base string) {
 			</tbody>
 		</table>
 	}
-	<p><a class="btn btn-quiet" href={ base + "/" }>See the full grid</a></p>
 }
 
 templ itemsPage(g grid, base string) {

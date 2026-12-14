@@ -45,6 +45,8 @@ type Manifest struct {
 	BounceFailure Policy `json:"bounce_failure"`
 	// Commands are the chat commands on_command answers.
 	Commands []Command `json:"commands"`
+	// Scripts are the assets the module's pages load, in order.
+	Scripts []string `json:"scripts"`
 }
 
 // minTick keeps a module from calling itself in a loop in every room.
@@ -58,6 +60,9 @@ type Module struct {
 	// sem serializes calls, so a module's read-modify-write on its storage never interleaves. A
 	// channel and not a mutex: a bounce must give up waiting at its own timeout.
 	sem chan struct{}
+
+	assets     map[string]Asset
+	assetsHash string
 
 	statsMu sync.Mutex
 	stats   Stats
@@ -107,6 +112,10 @@ type Host struct {
 	DB *db.DB
 	// Say types a chat line in a running room; false when it sleeps.
 	Say func(roomID, text string) bool
+	// TileChanged says the box of a module in a room would now render differently.
+	TileChanged func(roomID, module string)
+	// Send hands JSON to a module's box on the open pages of a room.
+	Send func(roomID, module string, data json.RawMessage)
 	// Timeout bounds one export call, so a looping module cannot stall the observer.
 	Timeout time.Duration
 	// Settings is each module's configuration by ID, handed to it as Extism config.
@@ -122,6 +131,8 @@ type Host struct {
 	// Running and Presence answer room_state; Presence is nil for a sleeping room.
 	Running  func(roomID string) bool
 	Presence func(roomID string) map[int]Presence
+	// Locations counts the locations in each slot's world.
+	Locations func(ctx context.Context, roomID string) (map[int]int, error)
 	// Upstream are MultiServer's own chat commands, Help being their docstring. Set before Load: no
 	// module may declare one, and !help lists them after the modules'.
 	Upstream []Command
@@ -148,6 +159,9 @@ type Slot struct {
 	Game string `json:"game"`
 	// Type is "player", or "group" for an item link.
 	Type string `json:"type"`
+	// Locations is how many the slot's world holds. Only panel and handle_route get it: counting them
+	// can wait on the tracker, and a bounce must not.
+	Locations int `json:"locations,omitempty"`
 }
 
 type Presence struct {
@@ -210,13 +224,35 @@ func (h *Host) roomInfo(room models.Room) roomInfo {
 	return info
 }
 
+// pageInfo is roomInfo with each slot's location count.
+func (h *Host) pageInfo(ctx context.Context, room models.Room) roomInfo {
+	info := h.roomInfo(room)
+	if h.Locations == nil {
+		return info
+	}
+	counts, err := h.Locations(ctx, room.ID)
+	if err != nil {
+		slog.Error("locations of room", "room", room.ID, "err", err)
+	}
+	for i := range info.slots {
+		info.slots[i].Locations = counts[info.slots[i].Slot]
+	}
+	return info
+}
+
 func (r roomInfo) For(module string) Room {
 	return Room{ID: r.room.ID, Name: r.room.Name, Base: "/rooms/" + r.room.ID + "/m/" + module, Slots: r.slots}
 }
 
 type scopeKey struct{}
 
-type scope struct{ module, room string }
+type scope struct {
+	module, room string
+	// quiet drops the tile updates and messages of a replay, and of a panel, which would otherwise ask for itself again.
+	quiet bool
+}
+
+type replayKey struct{}
 
 // Load compiles every *.wasm in dir; a missing dir means no modules.
 func (h *Host) Load(ctx context.Context, dir string) error {
@@ -287,6 +323,10 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		_ = compiled.Close(ctx)
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
+	if err := m.loadAssets(ctx); err != nil {
+		_ = compiled.Close(ctx)
+		return nil, fmt.Errorf("read assets: %w", err)
+	}
 	m.Name = cmp.Or(m.Name, m.ID)
 	if err := h.checkCommands(m.Commands); err != nil {
 		_ = compiled.Close(ctx)
@@ -349,7 +389,8 @@ func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]
 	if m.compiled == nil {
 		return nil, errClosed
 	}
-	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID})
+	replay, _ := ctx.Value(replayKey{}).(bool)
+	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID, quiet: replay || export == "panel"})
 	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
 	if err != nil {
 		return nil, err
@@ -392,15 +433,39 @@ func (h *Host) hostFunctions() []extism.HostFunction {
 			}
 			if err := h.DB.KVSet(sc.module, sc.room, key, value); err != nil {
 				slog.Error("module kv_set", "module", sc.module, "room", sc.room, "err", err)
+				return
+			}
+			// A script follows its box's changes itself, through send.
+			if m, err := h.module(sc.module); err == nil && !sc.quiet && len(m.Scripts) == 0 {
+				h.tileChanged(sc.room, sc.module)
 			}
 		}, []extism.ValueType{extism.ValueTypePTR, extism.ValueTypePTR}, nil)
+	send := extism.NewHostFunctionWithStack("send",
+		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
+			sc, _ := ctx.Value(scopeKey{}).(scope)
+			data, err := p.ReadBytes(stack[0])
+			if err != nil || sc.quiet || h.Send == nil {
+				return
+			}
+			if !json.Valid(data) {
+				slog.Warn("module sent something that is not JSON", "module", sc.module, "room", sc.room)
+				return
+			}
+			h.Send(sc.room, sc.module, slices.Clone(data))
+		}, []extism.ValueType{extism.ValueTypePTR}, nil)
 	roomState := extism.NewHostFunctionWithStack("room_state",
 		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
 			sc, _ := ctx.Value(scopeKey{}).(scope)
 			data, _ := json.Marshal(h.state(sc.room))
 			stack[0], _ = p.WriteBytes(data)
 		}, nil, []extism.ValueType{extism.ValueTypePTR})
-	return []extism.HostFunction{kvGet, kvSet, roomState}
+	return []extism.HostFunction{kvGet, kvSet, roomState, send}
+}
+
+func (h *Host) tileChanged(roomID, module string) {
+	if m, err := h.module(module); err == nil && m.Panel && h.TileChanged != nil {
+		h.TileChanged(roomID, module)
+	}
 }
 
 type eventInput struct {
@@ -578,6 +643,7 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	if err := h.DB.KVClear(m.ID, room.ID); err != nil {
 		return err
 	}
+	ctx = context.WithValue(ctx, replayKey{}, true)
 	info := h.roomInfo(room)
 	for after := int64(0); ; {
 		events, err := h.DB.EventsFrom(room.ID, after, replayPage)
@@ -594,7 +660,11 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 		}
 		after = events[len(events)-1].ID
 	}
-	return h.DB.EnableModule(room.ID, m.ID)
+	if err := h.DB.EnableModule(room.ID, m.ID); err != nil {
+		return err
+	}
+	h.tileChanged(room.ID, m.ID)
+	return nil
 }
 
 // EnableDefaults turns on the modules enabled by default, for a room just created.
@@ -643,7 +713,7 @@ func (h *Host) Panels(ctx context.Context, room models.Room, viewer Viewer, hidd
 		return nil
 	}
 	var panels []Panel
-	info := h.roomInfo(room)
+	info := h.pageInfo(ctx, room)
 	for _, m := range mods {
 		if !m.Panel || slices.Contains(hidden, m.ID) {
 			continue
@@ -668,7 +738,7 @@ func (h *Host) Panel(ctx context.Context, room models.Room, id string, viewer Vi
 	if i < 0 {
 		return "", ErrNoSuchModule
 	}
-	out, err := mods[i].call(ctx, room.ID, "panel", map[string]any{"room": h.roomInfo(room).For(id), "viewer": viewer})
+	out, err := mods[i].call(ctx, room.ID, "panel", map[string]any{"room": h.pageInfo(ctx, room).For(id), "viewer": viewer})
 	return string(out), err
 }
 
@@ -684,6 +754,9 @@ type Request struct {
 type Response struct {
 	Status int    `json:"status"`
 	HTML   string `json:"html"`
+	// ContentType, when set, has Body sent as is, with no page around it.
+	ContentType string `json:"content_type"`
+	Body        string `json:"body"`
 }
 
 // Route returns ErrNoSuchModule for a module the room did not enable or that has no routes.
@@ -697,7 +770,7 @@ func (h *Host) Route(ctx context.Context, room models.Room, id string, req Reque
 		return nil, Response{}, ErrNoSuchModule
 	}
 	m := mods[i]
-	req.Room = h.roomInfo(room).For(m.ID)
+	req.Room = h.pageInfo(ctx, room).For(m.ID)
 	out, err := m.call(ctx, room.ID, "handle_route", req)
 	if err != nil {
 		return m, Response{}, err

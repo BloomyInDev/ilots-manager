@@ -63,6 +63,9 @@ func TestRoom(t *testing.T) {
 	if r.Total.Completed != 1 || r.Total.Players != 2 || r.Total.Locations != 50 {
 		t.Errorf("total = %+v", r.Total)
 	}
+	if n, err := s.Locations(context.Background(), "room"); err != nil || n[1] != 25 || n[2] != 25 {
+		t.Errorf("locations = %v, %v", n, err)
+	}
 	if len(r.Hints) != 1 || r.Hints[0].Finder != "Alice" || r.Hints[0].Entrance != "Vanilla" || r.Hints[0].Found {
 		t.Errorf("hints = %+v", r.Hints)
 	}
