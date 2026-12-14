@@ -1,10 +1,6 @@
 package main
 
-import (
-	"encoding/json"
-
-	"github.com/bloomyindev/ilots-manager/modules/sdk"
-)
+import "github.com/bloomyindev/ilots-manager/modules/sdk"
 
 // state is built from events alone, so a replay rebuilds it. Every time is in Unix ms.
 type state struct {
@@ -28,18 +24,7 @@ type goal struct {
 	Took int64 `json:"took"`
 }
 
-func load() state {
-	st := state{LastCheck: map[int]int64{}, Released: map[int]bool{}, Collected: map[int]bool{}}
-	if data := sdk.KVGet("state"); data != nil {
-		_ = json.Unmarshal(data, &st)
-	}
-	return st
-}
-
-func save(st state) {
-	data, _ := json.Marshal(st)
-	sdk.KVSet("state", data)
-}
+var store = sdk.Store("state", state{LastCheck: map[int]int64{}, Released: map[int]bool{}, Collected: map[int]bool{}})
 
 func (st *state) open(t int64) {
 	if st.First == 0 {
@@ -91,39 +76,5 @@ func (st *state) goal(slot int, t int64) {
 func (st *state) check(finder, receiver int, t int64) {
 	if !st.Released[finder] && !st.Collected[receiver] {
 		st.LastCheck[finder] = t
-	}
-}
-
-func (st *state) apply(ev sdk.Event) {
-	var p struct {
-		Slot      int `json:"slot"`
-		Receiving int `json:"receiving"`
-		Item      struct {
-			Player int `json:"player"`
-		} `json:"item"`
-		From int64 `json:"from"`
-		To   int64 `json:"to"`
-	}
-	_ = json.Unmarshal(ev.Payload, &p)
-	t := ev.Time
-	switch ev.Type {
-	case "RoomWake":
-		st.wake(t)
-	case "RoomSleep":
-		st.sleep(t)
-	case "ObserverGap":
-		st.lose(p.From, p.To)
-	default:
-		st.seen(t)
-	}
-	switch ev.Type {
-	case "Goal":
-		st.goal(p.Slot, t)
-	case "Release":
-		st.Released[p.Slot] = true
-	case "Collect":
-		st.Collected[p.Slot] = true
-	case "ItemSend":
-		st.check(p.Item.Player, p.Receiving, t)
 	}
 }

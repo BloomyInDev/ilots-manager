@@ -2,26 +2,45 @@
 package assets
 
 import (
+	"errors"
 	"io/fs"
 
 	"github.com/extism/go-pdk"
 )
 
-// Output answers the assets export with every file under files' assets/ directory, named from there.
-func Output(files fs.FS) error {
-	dir, err := fs.Sub(files, "assets")
+var served fs.FS
+
+// Serve hands the host every file under files' assets/ directory, named from there.
+func Serve(files fs.FS) { served = files }
+
+//go:wasmexport assets
+func export() int32 {
+	out, err := read()
+	if err == nil {
+		err = pdk.OutputJSON(out)
+	}
 	if err != nil {
-		return err
+		pdk.SetError(err)
+		return 1
+	}
+	return 0
+}
+
+func read() (map[string][]byte, error) {
+	if served == nil {
+		return nil, errors.New("assets.Serve was not called")
+	}
+	dir, err := fs.Sub(served, "assets")
+	if err != nil {
+		return nil, err
 	}
 	out := map[string][]byte{}
-	if err := fs.WalkDir(dir, ".", func(path string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(dir, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
 		out[path], err = fs.ReadFile(dir, path)
 		return err
-	}); err != nil {
-		return err
-	}
-	return pdk.OutputJSON(out)
+	})
+	return out, err
 }

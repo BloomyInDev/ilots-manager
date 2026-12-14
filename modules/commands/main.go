@@ -1,80 +1,32 @@
 // The general commands: chat commands about players and the room, answered to the sender only.
 package main
 
-import (
-	"github.com/extism/go-pdk"
+import "github.com/bloomyindev/ilots-manager/modules/sdk"
 
-	"github.com/bloomyindev/ilots-manager/modules/sdk"
-)
-
-var commands = []sdk.Command{
-	{Name: "left", Help: "Players who haven't reached their goal"},
-	{Name: "goals", Help: "Goals in order, with the time each took"},
-	{Name: "last", Args: "<player>", Help: "When a player last sent a check"},
-	{Name: "session", Help: "How long the room has been awake"},
+func init() {
+	sdk.Define("General commands", "1.0.0")
+	sdk.On(func(c *sdk.EventCtx, _ sdk.RoomWake) { store.Update(func(st *state) { st.wake(c.Time) }) })
+	sdk.On(func(c *sdk.EventCtx, _ sdk.RoomSleep) { store.Update(func(st *state) { st.sleep(c.Time) }) })
+	sdk.On(func(_ *sdk.EventCtx, e sdk.ObserverGap) { store.Update(func(st *state) { st.lose(e.From, e.To) }) })
+	sdk.On(func(c *sdk.EventCtx, _ sdk.Join) { record(c, func(*state) {}) })
+	sdk.On(func(c *sdk.EventCtx, e sdk.Goal) { record(c, func(st *state) { st.goal(e.Slot, c.Time) }) })
+	sdk.On(func(c *sdk.EventCtx, e sdk.Release) { record(c, func(st *state) { st.Released[e.Slot] = true }) })
+	sdk.On(func(c *sdk.EventCtx, e sdk.Collect) { record(c, func(st *state) { st.Collected[e.Slot] = true }) })
+	sdk.On(func(c *sdk.EventCtx, e sdk.ItemSend) {
+		record(c, func(st *state) { st.check(e.Item.Finder, e.Receiver, c.Time) })
+	})
+	sdk.OnCommand("left", "Players who haven't reached their goal", left)
+	sdk.OnCommand("goals", "Goals in order, with the time each took", goals)
+	sdk.OnCommand("last <player>", "When a player last sent a check", last)
+	sdk.OnCommand("session", "How long the room has been awake", session)
 }
 
-//go:wasmexport manifest
-func manifest() int32 {
-	_ = pdk.OutputJSON(sdk.Manifest{Name: "General commands", Version: "1.0.0",
-		Events:   []string{"ItemSend", "Goal", "Release", "Collect", "Join", "RoomWake", "RoomSleep", "ObserverGap"},
-		Commands: commands})
-	return 0
-}
-
-//go:wasmexport on_event
-func onEvent() int32 {
-	var in sdk.EventInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
-	}
-	st := load()
-	st.apply(in.Event)
-	save(st)
-	_ = pdk.OutputJSON([]sdk.Action{})
-	return 0
-}
-
-//go:wasmexport replay
-func replay() int32 {
-	var in sdk.ReplayInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
-	}
-	st := load()
-	for _, ev := range in.Events {
-		st.apply(ev)
-	}
-	save(st)
-	return 0
-}
-
-//go:wasmexport on_command
-func onCommand() int32 {
-	var in sdk.CommandInput
-	if err := pdk.InputJSON(&in); err != nil {
-		pdk.SetError(err)
-		return 1
-	}
-	var lines []string
-	switch in.Command {
-	case "left":
-		lines = left(players(in.Room), sdk.State())
-	case "goals":
-		lines = goals(load(), players(in.Room), sdk.State())
-	case "last":
-		lines = last(load(), in, sdk.State())
-	case "session":
-		lines = session(load(), in.Now)
-	}
-	actions := make([]sdk.Action, len(lines))
-	for i, l := range lines {
-		actions[i] = sdk.Reply(l)
-	}
-	_ = pdk.OutputJSON(actions)
-	return 0
+// record is for the events that prove the room was awake.
+func record(c *sdk.EventCtx, change func(*state)) {
+	store.Update(func(st *state) {
+		st.seen(c.Time)
+		change(st)
+	})
 }
 
 func main() {}

@@ -42,7 +42,7 @@ func newGrid(t tally, room sdk.Room, viewer sdk.Viewer) grid {
 	g := grid{Bulk: t.Bulk}
 	for _, s := range room.Slots {
 		if received[s.Slot] {
-			g.Receivers = append(g.Receivers, slot{s, slices.Contains(viewer.Slots, s.Slot)})
+			g.Receivers = append(g.Receivers, slot{s, viewer.Plays(s.Slot)})
 		}
 	}
 	for _, s := range room.Slots {
@@ -50,7 +50,7 @@ func newGrid(t tally, room sdk.Room, viewer sdk.Viewer) grid {
 		if len(to) == 0 {
 			continue
 		}
-		r := row{slot: slot{s, slices.Contains(viewer.Slots, s.Slot)}}
+		r := row{slot: slot{s, viewer.Plays(s.Slot)}}
 		for _, rec := range g.Receivers {
 			n := to[rec.Slot.Slot]
 			r.Counts = append(r.Counts, n)

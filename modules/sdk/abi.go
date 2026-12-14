@@ -1,8 +1,11 @@
-// Package sdk is the module side of ABI v1 (docs/architecture/overview.md): the JSON each export
-// receives and returns, and the host functions. Exports stay in the module's main package.
+// The JSON of ABI v1 (docs/architecture/overview.md).
+
 package sdk
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 type Manifest struct {
 	Name    string   `json:"name"`
@@ -48,6 +51,19 @@ type Room struct {
 	Slots []Slot `json:"slots"`
 }
 
+// Players are the slots without the item-link groups.
+func (r Room) Players() []Slot {
+	return slices.DeleteFunc(slices.Clone(r.Slots), func(s Slot) bool { return s.Type != "player" })
+}
+
+func (r Room) Slot(slot int) (s Slot, ok bool) {
+	i := slices.IndexFunc(r.Slots, func(s Slot) bool { return s.Slot == slot })
+	if i < 0 {
+		return Slot{}, false
+	}
+	return r.Slots[i], true
+}
+
 type Slot struct {
 	Slot int    `json:"slot"`
 	Name string `json:"name"`
@@ -63,6 +79,9 @@ type Viewer struct {
 	Manager bool  `json:"manager"`
 	Slots   []int `json:"slots"`
 }
+
+// Plays is true for a slot the viewer marked as theirs.
+func (v Viewer) Plays(slot int) bool { return slices.Contains(v.Slots, slot) }
 
 type Event struct {
 	ID int64 `json:"id"`
@@ -118,12 +137,22 @@ type PanelInput struct {
 }
 
 type Request struct {
-	Method string              `json:"method"`
-	Path   string              `json:"path"`
-	Query  map[string][]string `json:"query"`
-	Form   map[string][]string `json:"form"`
-	Room   Room                `json:"room"`
-	Viewer Viewer              `json:"viewer"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Query  Values `json:"query"`
+	Form   Values `json:"form"`
+	Room   Room   `json:"room"`
+	Viewer Viewer `json:"viewer"`
+}
+
+type Values map[string][]string
+
+// Get is the first value of key, or "".
+func (v Values) Get(key string) string {
+	if len(v[key]) == 0 {
+		return ""
+	}
+	return v[key][0]
 }
 
 type Response struct {
@@ -155,12 +184,6 @@ type Action struct {
 	Text string `json:"text,omitempty"`
 }
 
-// Say is a [Server]: chat line in the room; a leading "/" is stripped by the host.
-func Say(text string) Action { return Action{Type: "say", Text: text} }
-
-// Reply is a line for the sender of the command alone; only on_command may return it.
-func Reply(text string) Action { return Action{Type: "reply", Text: text} }
-
 type RoomState struct {
 	Running bool     `json:"running"`
 	Players []Player `json:"players"`
@@ -170,4 +193,14 @@ type Player struct {
 	Slot   int  `json:"slot"`
 	Online bool `json:"online"`
 	Goal   bool `json:"goal"`
+}
+
+// Player is empty but for its slot when the host does not know it.
+func (st RoomState) Player(slot int) Player {
+	for _, p := range st.Players {
+		if p.Slot == slot {
+			return p
+		}
+	}
+	return Player{Slot: slot}
 }

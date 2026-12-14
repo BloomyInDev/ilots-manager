@@ -123,8 +123,11 @@ its own user may write there.
 Our own modules are Go, one Go module each under `modules/<name>/`, built by `make modules` with
 TinyGo (`-target=wasip1 -buildmode=c-shared`, exports marked `//go:wasmexport`), pinned in the Makefile
 and the Dockerfile: plain Go's modules are five times larger, two to three times slower per call.
-They import `modules/sdk` (through a `replace ../sdk`), which holds the ABI types below and wraps
-the host functions; the exports themselves stay in each module's `main` package.
+They import `modules/sdk` (through a `replace ../sdk`), which owns the exports below and wraps the host
+functions. A module's `init` calls `sdk.Define`, then registers a handler per thing it does (`On`,
+`OnCommand`, `OnTick`, `OnBounce`, `Panel`, `Page`, `JSON`, `ManagerPost`); the manifest is built from
+those. `init` and not `main`, which never runs in these builds. `sdk.Store` keeps its state: read at
+most once per call, saved once when the call succeeds. `modules/deathlink` is the one to copy.
 Modules render their HTML with templ, at the root `go.mod`'s version: generator and runtime must match.
 
 ABI v1, JSON in, JSON out:
