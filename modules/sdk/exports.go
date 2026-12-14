@@ -47,23 +47,17 @@ func (c *EventCtx) handle(e Event) {
 	}
 }
 
-//go:wasmexport on_event
-func exportEvent() int32 {
-	return serve(func(in EventInput) (any, error) {
-		c := &EventCtx{Ctx: Ctx{Room: in.Room}}
-		c.handle(in.Event)
-		return c.actions, nil
-	})
-}
-
-//go:wasmexport replay
-func exportReplay() int32 {
-	return serve(func(in ReplayInput) (any, error) {
-		c := &EventCtx{Ctx: Ctx{Room: in.Room}, replay: true}
-		for _, e := range in.Events {
+//go:wasmexport on_events
+func exportEvents() int32 {
+	return serve(func(in EventsInput) (any, error) {
+		c := &EventCtx{Ctx: Ctx{Room: in.Room}, replay: in.Replay}
+		for {
+			e, ok, err := next()
+			if err != nil || !ok {
+				return c.actions, err
+			}
 			c.handle(e)
 		}
-		return nil, nil
 	})
 }
 

@@ -24,9 +24,6 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/models"
 )
 
-// replayPage is how many events an enable reads, and hands to replay, at a time.
-const replayPage = 500
-
 var ErrNoSuchModule = errors.New("no such module")
 
 var errClosed = errors.New("modules are shut down")
@@ -267,6 +264,8 @@ type scope struct {
 	module, room string
 	// quiet drops the tile updates and messages of a replay, and of a panel, which would otherwise ask for itself again.
 	quiet bool
+	// next is set during on_events only.
+	next stream
 }
 
 // Load compiles every *.wasm in dir; a missing dir means no modules.
@@ -337,9 +336,9 @@ func (h *Host) compile(ctx context.Context, path string) (*Module, error) {
 		return nil, fmt.Errorf("read manifest: %w", err)
 	}
 	if len(m.Events) > 0 {
-		ok, err := m.exports(ctx, "replay")
+		ok, err := m.exports(ctx, "on_events")
 		if err == nil && !ok {
-			err = errors.New("it asks for events but does not export replay")
+			err = errors.New("it asks for events but does not export on_events")
 		}
 		if err != nil {
 			_ = compiled.Close(ctx)
@@ -423,8 +422,12 @@ func (m *Module) exports(ctx context.Context, name string) (bool, error) {
 	return plugin.FunctionExists(name), nil
 }
 
-// call runs one export in a fresh instance: module memory never carries state from room to room.
 func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]byte, error) {
+	return m.run(ctx, scope{module: m.ID, room: roomID, quiet: export == "panel"}, export, input)
+}
+
+// run calls one export in a fresh instance: module memory never carries state from room to room.
+func (m *Module) run(ctx context.Context, sc scope, export string, input any) ([]byte, error) {
 	var data []byte
 	if input != nil {
 		var err error
@@ -435,25 +438,25 @@ func (m *Module) call(ctx context.Context, roomID, export string, input any) ([]
 	select {
 	case m.sem <- struct{}{}:
 	case <-ctx.Done():
-		m.count(roomID, export, 0, ctx.Err())
+		m.count(sc.room, export, 0, ctx.Err())
 		return nil, ctx.Err()
 	}
 	defer func() { <-m.sem }()
 	if m.compiled == nil {
 		return nil, errClosed
 	}
-	ctx = context.WithValue(ctx, scopeKey{}, scope{module: m.ID, room: roomID, quiet: export == "replay" || export == "panel"})
+	ctx = context.WithValue(ctx, scopeKey{}, sc)
 	plugin, err := m.compiled.Instance(ctx, extism.PluginInstanceConfig{ModuleConfig: wazero.NewModuleConfig()})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = plugin.Close(ctx) }()
 	plugin.SetLogger(func(level extism.LogLevel, msg string) {
-		slog.Info("module log", "module", m.ID, "room", roomID, "level", level.String(), "msg", msg)
+		slog.Info("module log", "module", m.ID, "room", sc.room, "level", level.String(), "msg", msg)
 	})
 	start := time.Now()
 	_, out, err := plugin.CallWithContext(ctx, export, data)
-	m.count(roomID, export, time.Since(start), err)
+	m.count(sc.room, export, time.Since(start), err)
 	return out, err
 }
 
@@ -511,23 +514,13 @@ func (h *Host) hostFunctions() []extism.HostFunction {
 			data, _ := json.Marshal(h.state(sc.room))
 			stack[0], _ = p.WriteBytes(data)
 		}, nil, []extism.ValueType{extism.ValueTypePTR})
-	return []extism.HostFunction{kvGet, kvSet, roomState, send}
+	return []extism.HostFunction{kvGet, kvSet, roomState, send, nextEvent()}
 }
 
 func (h *Host) tileChanged(roomID, module string) {
 	if m, err := h.module(module); err == nil && m.Panel && h.TileChanged != nil {
 		h.TileChanged(roomID, module)
 	}
-}
-
-type eventInput struct {
-	Room  Room  `json:"room"`
-	Event event `json:"event"`
-}
-
-type replayInput struct {
-	Room   Room    `json:"room"`
-	Events []event `json:"events"`
 }
 
 type event struct {
@@ -590,9 +583,9 @@ func (h *Host) Dispatch(ctx context.Context, room models.Room, ev models.Event) 
 
 func (h *Host) feed(ctx context.Context, m *Module, info roomInfo, e event) {
 	room := info.room
-	out, err := m.call(ctx, room.ID, "on_event", eventInput{Room: info.For(m.ID), Event: e})
+	out, err := m.onEvents(ctx, info.For(m.ID), false, one(e))
 	if err != nil {
-		slog.Error("module on_event", "module", m.ID, "room", room.ID, "err", err)
+		slog.Error("module on_events", "module", m.ID, "room", room.ID, "err", err)
 		return
 	}
 	h.act(m, room, out)
@@ -717,34 +710,6 @@ func (h *Host) Enable(ctx context.Context, room models.Room, id string) error {
 	}
 	h.tileChanged(room.ID, m.ID)
 	return nil
-}
-
-// replay returns the ID of the last event it read.
-func (h *Host) replay(ctx context.Context, m *Module, room models.Room) (int64, error) {
-	info := h.roomInfo(room).For(m.ID)
-	for last := int64(0); ; {
-		events, err := h.DB.EventsFrom(room.ID, last, replayPage)
-		if err != nil {
-			return 0, err
-		}
-		var batch []event
-		for _, ev := range events {
-			if slices.Contains(m.Events, ev.Type) {
-				batch = append(batch, h.event(ctx, ev))
-			}
-		}
-		if len(batch) > 0 {
-			if _, err := m.call(ctx, room.ID, "replay", replayInput{Room: info, Events: batch}); err != nil {
-				return 0, err
-			}
-		}
-		if len(events) > 0 {
-			last = events[len(events)-1].ID
-		}
-		if len(events) < replayPage {
-			return last, nil
-		}
-	}
 }
 
 // EnableDefaults turns on the modules enabled by default, for a room just created.

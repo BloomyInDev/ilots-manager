@@ -19,9 +19,9 @@ import (
 )
 
 // modulesDir holds the deathlink module, probeDir the probe from testdata, dlgroupsDir dlgroups,
-// trapsDir traps, checksDir checks, commandsDir commands, helpersDir helpers, noReplayDir the probe
-// without its replay export.
-var modulesDir, probeDir, noReplayDir, dlgroupsDir, trapsDir, checksDir, commandsDir, helpersDir string
+// trapsDir traps, checksDir checks, commandsDir commands, helpersDir helpers, noEventsDir the probe
+// without its on_events export.
+var modulesDir, probeDir, noEventsDir, dlgroupsDir, trapsDir, checksDir, commandsDir, helpersDir string
 
 func TestMain(m *testing.M) {
 	// The modules as they ship; make rebuilds only those whose sources changed.
@@ -39,7 +39,7 @@ func TestMain(m *testing.M) {
 	commandsDir = moduleDir(tmp, "commands")
 	helpersDir = moduleDir(tmp, "helpers")
 	probeDir = buildProbe(tmp, "probe")
-	noReplayDir = buildProbe(tmp, "noreplay", "-tags=noreplay")
+	noEventsDir = buildProbe(tmp, "noevents", "-tags=noevents")
 	code := m.Run()
 	_ = os.RemoveAll(tmp)
 	os.Exit(code)
@@ -261,19 +261,23 @@ func TestEnableDefaults(t *testing.T) {
 	}
 }
 
-func TestReplayInBatches(t *testing.T) {
+func TestReplayIsStreamed(t *testing.T) {
 	h, database, room, lines := setup(t)
-	for range 2*replayPage + 1 {
+	// Over replaySlice's worth, so that the state also goes from one call to the next.
+	const deaths = 8*logPage + 1
+	for range deaths {
 		deathlink(t, database, "Bob", "")
+		addEvent(t, database, "Chat", `{}`)
 	}
+	before := h.Modules()[0].Stats().Calls
 	if err := h.Enable(context.Background(), room, "deathlink"); err != nil {
 		t.Fatal(err)
 	}
-	if html, err := h.Panel(context.Background(), room, "deathlink", Viewer{}); err != nil || !strings.Contains(html, `<td class="center">1001</td>`) {
-		t.Errorf("panel = %s, %v", html, err)
+	if calls := h.Modules()[0].Stats().Calls - before; calls < 2 || calls > deaths/10 {
+		t.Errorf("%d calls to replay %d events", calls, deaths)
 	}
-	if calls := h.Modules()[0].Stats().Calls; calls > 10 {
-		t.Errorf("%d calls for three batches", calls)
+	if html, err := h.Panel(context.Background(), room, "deathlink", Viewer{}); err != nil || !strings.Contains(html, fmt.Sprintf(`<td class="center">%d</td>`, deaths)) {
+		t.Errorf("panel = %s, %v", html, err)
 	}
 	if len(*lines) != 0 {
 		t.Errorf("the replay talked in the room: %v", *lines)
@@ -285,7 +289,7 @@ func TestEnableDuringPlay(t *testing.T) {
 	h, database, room, _ := setup(t)
 	ctx := context.Background()
 	// Several batches, so that the replays are still running when the live deaths arrive.
-	for range 3 * replayPage {
+	for range 3 * logPage {
 		deathlink(t, database, "Bob", "")
 	}
 	var wg sync.WaitGroup
@@ -303,26 +307,28 @@ func TestEnableDuringPlay(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	wg.Wait()
-	want := fmt.Sprintf(`<td class="center">%d</td>`, 3*replayPage+live)
+	want := fmt.Sprintf(`<td class="center">%d</td>`, 3*logPage+live)
 	if html, err := h.Panel(ctx, room, "deathlink", Viewer{}); err != nil || !strings.Contains(html, want) {
 		t.Errorf("panel = %s, %v; want %s", html, err, want)
 	}
 }
 
 func TestFailedReplayLeavesTheModuleOff(t *testing.T) {
-	h, database, room, _ := setupProbe(t, map[string]string{"replay": "fail"})
-	addEvent(t, database, "ItemSend", `{}`)
-	if err := h.Enable(context.Background(), room, "probe"); err == nil || !strings.Contains(err.Error(), "asked to fail") {
-		t.Errorf("err = %v", err)
-	}
-	if enabled, err := h.Enabled(room.ID); err != nil || len(enabled) != 0 {
-		t.Errorf("enabled = %v, err %v", enabled, err)
+	for mode, want := range map[string]string{"fail": "asked to fail", "ignore": "never called next_event"} {
+		h, database, room, _ := setupProbe(t, map[string]string{"replay": mode})
+		addEvent(t, database, "ItemSend", `{}`)
+		if err := h.Enable(context.Background(), room, "probe"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v", mode, err)
+		}
+		if enabled, err := h.Enabled(room.ID); err != nil || len(enabled) != 0 {
+			t.Errorf("%s: enabled = %v, err %v", mode, enabled, err)
+		}
 	}
 }
 
-func TestLoadRefusesEventsWithoutReplay(t *testing.T) {
+func TestLoadRefusesEventsWithoutOnEvents(t *testing.T) {
 	h := &Host{Timeout: 5 * time.Second}
-	if err := h.Load(context.Background(), noReplayDir); err == nil || !strings.Contains(err.Error(), "does not export replay") {
+	if err := h.Load(context.Background(), noEventsDir); err == nil || !strings.Contains(err.Error(), "does not export on_events") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -465,7 +471,7 @@ func TestLocations(t *testing.T) {
 	}
 	h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
 	if got := slots(probeKV(t, h, room, "event")); got[0].Locations != 0 {
-		t.Errorf("on_event got %+v", got)
+		t.Errorf("on_events got %+v", got)
 	}
 }
 

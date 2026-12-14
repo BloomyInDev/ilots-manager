@@ -18,6 +18,21 @@ func roomState() uint64
 //go:wasmimport extism:host/user send
 func send(data uint64)
 
+//go:wasmimport extism:host/user next_event
+func nextEvent() uint64
+
+// next is the following event of an on_events call; ok is false after the last one.
+func next() (e Event, ok bool, err error) {
+	off := nextEvent()
+	if off == 0 {
+		return e, false, nil
+	}
+	mem := pdk.FindMemory(off)
+	defer mem.Free()
+	err = json.Unmarshal(mem.ReadBytes(), &e)
+	return e, err == nil, err
+}
+
 // KVGet reads a key of this module's storage in this room; nil when it was never set.
 func KVGet(key string) []byte {
 	k := pdk.AllocateString(key)

@@ -101,16 +101,11 @@ type Part struct {
 	Slot  int    `json:"slot"`
 }
 
-type EventInput struct {
-	Room  Room  `json:"room"`
-	Event Event `json:"event"`
-}
-
-// ReplayInput is a batch of the room's past events, oldest first. Each batch is its own call, so
-// what one leaves for the next goes through the storage.
-type ReplayInput struct {
-	Room   Room    `json:"room"`
-	Events []Event `json:"events"`
+// EventsInput comes with the events themselves left to next_event.
+type EventsInput struct {
+	Room Room `json:"room"`
+	// Replay is true for past events; the host drops the actions returned then.
+	Replay bool `json:"replay"`
 }
 
 type TickInput struct {

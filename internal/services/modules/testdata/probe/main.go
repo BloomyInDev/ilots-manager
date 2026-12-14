@@ -105,29 +105,6 @@ func transformBounce() int32 {
 	return 0
 }
 
-//go:wasmexport on_event
-func onEvent() int32 {
-	in := pdk.Input()
-	set("event", in)
-	var e struct {
-		Event struct {
-			Text string `json:"text"`
-		} `json:"event"`
-	}
-	_ = json.Unmarshal(in, &e)
-	if msg, ok := pdk.GetConfig("send"); ok {
-		mem := pdk.AllocateString(msg)
-		send(mem.Offset())
-		mem.Free()
-	}
-	if say, _ := pdk.GetConfig("say"); say == "1" {
-		_ = pdk.OutputJSON([]map[string]string{{"type": "say", "text": e.Event.Text}})
-		return 0
-	}
-	pdk.OutputString("[]")
-	return 0
-}
-
 // on_command replies "pong" and its arguments, and says them to the room.
 //
 //go:wasmexport on_command
