@@ -307,6 +307,23 @@ func TestTileChanged(t *testing.T) {
 	}
 }
 
+func TestSend(t *testing.T) {
+	for msg, want := range map[string]int{`{"n": 1}`: 1, "not JSON": 0} {
+		h, database, room, _ := setupProbe(t, map[string]string{"send": msg})
+		var sent []string
+		h.Send = func(roomID, module string, data json.RawMessage) {
+			sent = append(sent, roomID+"/"+module+" "+string(data))
+		}
+		h.Dispatch(context.Background(), room, addEvent(t, database, "ItemSend", `{}`))
+		if err := h.Enable(context.Background(), room, "probe"); err != nil {
+			t.Fatal(err)
+		}
+		if len(sent) != want || want == 1 && sent[0] != `abc/probe {"n": 1}` {
+			t.Errorf("sending %s, outside and inside a replay, gave %q", msg, sent)
+		}
+	}
+}
+
 func TestRoomState(t *testing.T) {
 	h, _, room, _ := setupProbe(t, nil)
 	h.Running = func(string) bool { return true }

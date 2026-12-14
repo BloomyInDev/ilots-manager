@@ -96,6 +96,7 @@ Connects to its room like a tracker client:
   `kv_set` is what marks a box changed, except during a replay or from `panel` itself; so is the end
   of the replay. Nothing is resent: the page fetches every box each time the stream opens. A panel
   that shows only `room_state` would not refresh by itself.
+- A `module` event is `{module, data}`, a message a module sent its box (Modules, `send`).
 - The page's cards are Players, Activity, then one per enabled module with a panel. A manager reorders
   or hides them per room on the manage page (`internal/services/cards`). Hiding is display only: the
   module keeps running, its routes stay open, and `/live` still carries the feed.
@@ -146,8 +147,12 @@ ABI v1, JSON in, JSON out:
   whose world holds the item or location.
 - Host functions (namespace `extism:host/user`): `kv_get(key) -> value` (0 when unset) and
   `kv_set(key, value)`, scoped to module and room; `room_state() -> {running, players: [{slot,
-  online, goal}]}`, the room as it is now, even while a replay feeds old events. Logging is
-  Extism's own `log`.
+  online, goal}]}`, the room as it is now, even while a replay feeds old events; `send(json)`, a
+  message to the module's box on every page open on the room. Logging is Extism's own `log`.
+- A `send` reaches the box as a `module:message` DOM event on its `.module-panel`, `detail` being the
+  JSON. Everyone in the room gets the same one, so it never holds anything private to a viewer. It is
+  dropped during a replay and from `panel`. A page that falls 256 messages behind loses them and gets
+  a `tiles` event instead.
 - Actions v1: `{"type": "say", "text": ...}`, a `[Server]:` chat line in the room. A leading `/`
   is stripped, so a module can never run a console command. `{"type": "reply", "text": ...}`, from
   `on_command` only, is a `PrintJSON` (`CommandResult`) to the connection that typed the command.

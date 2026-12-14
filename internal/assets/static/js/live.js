@@ -21,6 +21,11 @@
 		source.addEventListener("status", onStatus);
 		source.addEventListener("open", function () { tiles(null); });
 		source.addEventListener("tiles", function (e) { tiles(JSON.parse(e.data)); });
+		source.addEventListener("module", function (e) {
+			var msg = JSON.parse(e.data);
+			var box = root.querySelector('[data-module="' + msg.module + '"]');
+			if (box) box.dispatchEvent(new CustomEvent("module:message", { detail: msg.data }));
+		});
 		// A dropped stream reopens by itself, but not one answered with an error, such as a proxy's
 		// 502 during a restart.
 		source.addEventListener("error", function () {

@@ -17,6 +17,9 @@ func kvSet(key, value uint64)
 //go:wasmimport extism:host/user room_state
 func roomState() uint64
 
+//go:wasmimport extism:host/user send
+func send(data uint64)
+
 func get(key string) []byte {
 	k := pdk.AllocateString(key)
 	defer k.Free()
@@ -103,6 +106,11 @@ func onEvent() int32 {
 		} `json:"event"`
 	}
 	_ = json.Unmarshal(in, &e)
+	if msg, ok := pdk.GetConfig("send"); ok {
+		mem := pdk.AllocateString(msg)
+		send(mem.Offset())
+		mem.Free()
+	}
 	if say, _ := pdk.GetConfig("say"); say == "1" {
 		_ = pdk.OutputJSON([]map[string]string{{"type": "say", "text": e.Event.Text}})
 		return 0

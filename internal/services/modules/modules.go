@@ -109,6 +109,8 @@ type Host struct {
 	Say func(roomID, text string) bool
 	// TileChanged says the box of a module in a room would now render differently.
 	TileChanged func(roomID, module string)
+	// Send hands JSON to a module's box on the open pages of a room.
+	Send func(roomID, module string, data json.RawMessage)
 	// Timeout bounds one export call, so a looping module cannot stall the observer.
 	Timeout time.Duration
 	// Settings is each module's configuration by ID, handed to it as Extism config.
@@ -220,7 +222,7 @@ type scopeKey struct{}
 
 type scope struct {
 	module, room string
-	// quiet drops the tile updates of a replay, and of a panel, which would otherwise ask for itself again.
+	// quiet drops the tile updates and messages of a replay, and of a panel, which would otherwise ask for itself again.
 	quiet bool
 }
 
@@ -407,13 +409,26 @@ func (h *Host) hostFunctions() []extism.HostFunction {
 				h.tileChanged(sc.room, sc.module)
 			}
 		}, []extism.ValueType{extism.ValueTypePTR, extism.ValueTypePTR}, nil)
+	send := extism.NewHostFunctionWithStack("send",
+		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
+			sc, _ := ctx.Value(scopeKey{}).(scope)
+			data, err := p.ReadBytes(stack[0])
+			if err != nil || sc.quiet || h.Send == nil {
+				return
+			}
+			if !json.Valid(data) {
+				slog.Warn("module sent something that is not JSON", "module", sc.module, "room", sc.room)
+				return
+			}
+			h.Send(sc.room, sc.module, slices.Clone(data))
+		}, []extism.ValueType{extism.ValueTypePTR}, nil)
 	roomState := extism.NewHostFunctionWithStack("room_state",
 		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
 			sc, _ := ctx.Value(scopeKey{}).(scope)
 			data, _ := json.Marshal(h.state(sc.room))
 			stack[0], _ = p.WriteBytes(data)
 		}, nil, []extism.ValueType{extism.ValueTypePTR})
-	return []extism.HostFunction{kvGet, kvSet, roomState}
+	return []extism.HostFunction{kvGet, kvSet, roomState, send}
 }
 
 func (h *Host) tileChanged(roomID, module string) {

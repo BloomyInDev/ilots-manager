@@ -18,7 +18,8 @@ import (
 const livePing = 30 * time.Second
 
 // roomLive streams the room page's changes: "feed" events carry new lines, "status" events who is
-// online, "tiles" events the modules whose box to fetch again. It never wakes the room.
+// online, "tiles" events the modules whose box to load again and "module"
+// events what a module sent its box. It never wakes the room.
 func (h *Handlers) roomLive(w http.ResponseWriter, r *http.Request) {
 	room, _, ok := h.loadRoom(w, r)
 	if !ok {
@@ -50,7 +51,7 @@ func (h *Handlers) roomLive(w http.ResponseWriter, r *http.Request) {
 		if err := h.sendLive(w, r, room, &last, &lastStatus); err != nil {
 			return
 		}
-		if err := sendTiles(w, sub); err != nil {
+		if err := sendModules(w, sub); err != nil {
 			return
 		}
 		if err := rc.Flush(); err != nil {
@@ -70,14 +71,21 @@ func (h *Handlers) roomLive(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func sendTiles(w io.Writer, sub *live.Sub) error {
-	tiles := sub.Tiles()
-	if len(tiles) == 0 {
-		return nil
+func sendModules(w io.Writer, sub *live.Sub) error {
+	tiles, messages := sub.Take()
+	if len(tiles) > 0 {
+		data, _ := json.Marshal(tiles)
+		if _, err := fmt.Fprintf(w, "event: tiles\ndata: %s\n\n", data); err != nil {
+			return err
+		}
 	}
-	data, _ := json.Marshal(tiles)
-	_, err := fmt.Fprintf(w, "event: tiles\ndata: %s\n\n", data)
-	return err
+	for _, m := range messages {
+		data, _ := json.Marshal(m)
+		if _, err := fmt.Fprintf(w, "event: module\ndata: %s\n\n", data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sendLive writes the lines after *last and the status when it differs from *lastStatus.
