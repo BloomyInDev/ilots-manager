@@ -37,14 +37,18 @@ func TestHelpers(t *testing.T) {
 	if err := h.Enable(ctx, room, "helpers"); err != nil {
 		t.Fatal(err)
 	}
-	show := func(view string, slots ...int) string {
+	showWith := func(query map[string][]string, slots ...int) string {
 		t.Helper()
 		_, resp, err := h.Route(ctx, room, "helpers", Request{Method: "GET", Path: "/",
-			Query: map[string][]string{"show": {view}}, Viewer: Viewer{Slots: slots}})
+			Query: query, Viewer: Viewer{Slots: slots}})
 		if err != nil || resp.Status != 200 {
 			t.Fatalf("page: %d, %v", resp.Status, err)
 		}
 		return resp.HTML
+	}
+	show := func(view string, slots ...int) string {
+		t.Helper()
+		return showWith(map[string][]string{"show": {view}}, slots...)
 	}
 	send := func(from, to, flags int) {
 		h.Dispatch(ctx, room, addEvent(t, database, "ItemSend", fmt.Sprintf(
@@ -96,13 +100,33 @@ func TestHelpers(t *testing.T) {
 			t.Errorf("%s: traps page = %s", stage, got)
 		}
 	}
+	checkBulk := func(stage string) {
+		t.Helper()
+		items := showWith(map[string][]string{"bulk": {"1"}})
+		for _, want := range []string{
+			`title="Alice to Bob: 2 items">2</td>`, `title="Bob to Alice: 2 items">2</td>`,
+			`title="Bob to Carol: 1 item">1</td>`, `title="Carol to Alice: 1 item">1</td>`,
+			`Top helpers: <strong>Alice, Bob</strong>, 3 items each`, `3 items sent by a release or a collect included`,
+			`name="bulk" value="1" checked`, `/?bulk=1&amp;show=traps"`,
+		} {
+			if !strings.Contains(items, want) {
+				t.Errorf("%s: page with the releases lacks %s:\n%s", stage, want, items)
+			}
+		}
+		traps := showWith(map[string][]string{"show": {"traps"}, "bulk": {"1"}})
+		if !strings.Contains(traps, `title="Bob to Carol: 1 trap">1</td>`) || !strings.Contains(traps, `name="show" value="traps"`) {
+			t.Errorf("%s: traps page with the releases = %s", stage, traps)
+		}
+	}
 	check("live")
 	checkTraps("live")
+	checkBulk("live")
 	if err := h.Enable(ctx, room, "helpers"); err != nil {
 		t.Fatal(err)
 	}
 	check("replayed")
 	checkTraps("replayed")
+	checkBulk("replayed")
 
 	panels := h.Panels(ctx, room, Viewer{})
 	if len(panels) != 1 || !strings.Contains(panels[0].HTML, "Top helpers") {

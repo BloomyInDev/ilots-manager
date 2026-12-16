@@ -212,9 +212,10 @@ ABI v1, JSON in, JSON out:
 - `modules/helpers` counts the items players find for each other (`ItemSend`), as a grid on its own
   page; the box on the room page has the top three. Traps are counted apart, on
   the same page with `?show=traps`. Items found for oneself don't count. After a `Release` every send
-  from that world is part of it, and after a `Collect` every send to that slot: those are only
-  totalled. An item link only ever receives, so it is a column, and one send to it counts once,
-  since modules don't know its members.
+  from that world is part of it, and after a `Collect` every send to that slot: those are
+  kept apart, left out of the box and counted on the page only with `?bulk=1`, its checkbox. An item
+  link only ever receives, so it is a column, and one send to it counts once, since modules don't
+  know its members.
 - `modules/commands` has no panel, only commands, answered to the sender alone: `!left` (players
   without their goal, from `room_state`), `!goals`, `!last <player>` and `!session`. A `<player>` is
   a slot name in any case, never an item-link group. A goal's time counts what `modules/checks`

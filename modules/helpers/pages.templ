@@ -33,7 +33,7 @@ templ helpersPanel(g grid) {
 
 templ itemsPage(g grid, base string) {
 	@style()
-	@views(base, false)
+	@views(g, base, false)
 	if len(g.Rows) == 0 {
 		<p class="muted">Nobody has sent anyone an item yet.</p>
 	} else {
@@ -46,7 +46,7 @@ templ itemsPage(g grid, base string) {
 
 templ trapsPage(g grid, base string) {
 	@style()
-	@views(base, true)
+	@views(g, base, true)
 	if len(g.Rows) == 0 {
 		<p class="muted">Nobody has sent anyone a trap yet.</p>
 	} else {
@@ -57,21 +57,30 @@ templ trapsPage(g grid, base string) {
 	<p class="muted">{ g.notes("trap", "Traps players found for themselves don't count.") }</p>
 }
 
-templ views(base string, traps bool) {
+templ views(g grid, base string, traps bool) {
 	<nav class="subnav" aria-label="What to count">
 		<a
-			href={ base + "/" }
+			href={ pageURL(base, false, g.WithBulk) }
 			if !traps {
 				aria-current="page"
 			}
 		>Items</a>
 		<a
-			href={ base + "/?show=traps" }
+			href={ pageURL(base, true, g.WithBulk) }
 			if traps {
 				aria-current="page"
 			}
 		>Traps</a>
 	</nav>
+	if g.Bulk > 0 {
+		<form class="bulk" method="get" action={ base + "/" }>
+			if traps {
+				<input type="hidden" name="show" value="traps"/>
+			}
+			<label><input type="checkbox" name="bulk" value="1" checked?={ g.WithBulk } autocomplete="off" onchange="this.form.submit()"/> Include releases and collects</label>
+			<noscript><button>Show</button></noscript>
+		</form>
+	}
 }
 
 templ gridTable(g grid, noun string) {
@@ -154,6 +163,8 @@ templ style() {
 		.helpers .t3{background:color-mix(in srgb,var(--tint) 24%,transparent)}
 		.helpers .t4{background:color-mix(in srgb,var(--tint) 32%,transparent)}
 		.helpers .t5{background:color-mix(in srgb,var(--tint) 40%,transparent)}
+		.module-panel .bulk{margin:.75rem 0}
+		.module-panel .bulk label{width:fit-content;margin:0;font-weight:400;cursor:pointer}
 		.module-panel .top{margin:0 0 .25rem}
 	</style>
 }
