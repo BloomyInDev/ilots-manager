@@ -49,6 +49,7 @@
 	function label(s) {
 		if (s.goal && s.online) return "Goal, online";
 		if (s.goal) return "Goal";
+		if (s.released) return s.online ? "Released, online" : "Released";
 		return s.online ? "Online" : "Offline";
 	}
 
@@ -57,7 +58,7 @@
 		var players = data.players || {};
 		root.querySelectorAll("[data-slot]").forEach(function (el) {
 			var s = players[el.dataset.slot] || {};
-			el.dataset.state = s.goal ? "goal" : s.online ? "online" : "offline";
+			el.dataset.state = s.goal ? "goal" : s.released ? "released" : s.online ? "online" : "offline";
 			el.dataset.online = String(!!s.online);
 			var text = el.querySelector(".pstatus");
 			if (text) text.textContent = label(s);

@@ -19,6 +19,9 @@ type Slot struct {
 	Name string `db:"name"`
 	Game string `db:"game"`
 	Type string `db:"type"`
+	// Goal and Released are as last seen, so they hold while the room sleeps.
+	Goal     bool `db:"goal"`
+	Released bool `db:"released"`
 }
 
 // RoomCard is one box of the room page: "players", "activity" or "module:<id>".

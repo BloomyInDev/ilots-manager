@@ -14,6 +14,7 @@
 	--sand-edge: #c4a96b;
 	--green: #8fb47a;
 	--gold: #c99a1e;
+	--released: #5a55d6;
 	--radius: 6px;
 	--sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 	--mono: ui-monospace, "SF Mono", "Cascadia Mono", "DejaVu Sans Mono", monospace;
@@ -38,6 +39,7 @@
 		--sand-edge: #6e5f3d;
 		--green: #4f6f47;
 		--gold: #e3b341;
+		--released: #a5a1ff;
 		color-scheme: dark;
 	}
 
@@ -66,6 +68,7 @@
 	--sand-edge: #6e5f3d;
 	--green: #4f6f47;
 	--gold: #e3b341;
+	--released: #a5a1ff;
 	color-scheme: dark;
 }
 
@@ -583,6 +586,10 @@ tr.mine td {
 	fill: var(--gold);
 }
 
+.islet[data-state="released"] .player {
+	fill: var(--released);
+}
+
 /* Offline looks like Discord's "invisible": a grey ring with a hollow centre. */
 .islet[data-state="offline"] .player {
 	fill: #b8c1c4;
@@ -606,6 +613,10 @@ tr.mine td {
 
 .islet[data-state="goal"] .ripple {
 	stroke: var(--gold);
+}
+
+.islet[data-state="released"] .ripple {
+	stroke: var(--released);
 }
 
 @keyframes ripple {
@@ -657,8 +668,13 @@ tr[data-state="goal"] .pstatus {
 	color: var(--gold);
 }
 
+tr[data-state="released"] .pstatus {
+	color: var(--released);
+}
+
 tr[data-online="true"] .pstatus::before,
-tr[data-state="goal"] .pstatus::before {
+tr[data-state="goal"] .pstatus::before,
+tr[data-state="released"] .pstatus::before {
 	border-color: currentColor;
 	background: currentColor;
 }

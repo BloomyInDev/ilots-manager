@@ -85,3 +85,48 @@ func TestPlayerCounts(t *testing.T) {
 		t.Errorf("players = %v, %v", n, err)
 	}
 }
+
+func TestSlotProgress(t *testing.T) {
+	database := openTest(t)
+	slots := []models.Slot{{Slot: 1, Name: "A", Type: "player"}, {Slot: 2, Name: "B", Type: "player"}}
+	if err := database.CreateRoom(testRoom("abc"), slots); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.MarkGoal("abc", 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.MarkReleased("abc", 2, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := database.Slots("abc")
+	if err != nil || !got[0].Goal || got[0].Released || got[1].Goal || !got[1].Released {
+		t.Errorf("slots = %+v, %v", got, err)
+	}
+}
+
+func TestSlotProgressBackfill(t *testing.T) {
+	database := openTest(t)
+	slots := []models.Slot{{Slot: 1, Name: "A", Type: "player"}, {Slot: 2, Name: "B", Type: "player"}}
+	if err := database.CreateRoom(testRoom("abc"), slots); err != nil {
+		t.Fatal(err)
+	}
+	for typ, payload := range map[string]string{"Goal": `{"team":0,"slot":1}`, "Release": `{"team":0,"slot":2}`} {
+		if _, err := database.AddEvent(models.Event{RoomID: "abc", Time: time.Now(), Type: typ,
+			Payload: []byte(payload)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Back to before 0009, then through it again with the events there.
+	if _, err := database.write.Exec(`ALTER TABLE slots DROP COLUMN goal_at;
+		ALTER TABLE slots DROP COLUMN released_at;
+		DELETE FROM schema_migrations WHERE name = '0009_slot_progress.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := database.Slots("abc")
+	if err != nil || !got[0].Goal || got[0].Released || got[1].Goal || !got[1].Released {
+		t.Errorf("slots = %+v, %v", got, err)
+	}
+}

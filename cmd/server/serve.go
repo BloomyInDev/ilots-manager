@@ -144,7 +144,17 @@ func serve(cfg config.Config) error {
 			record(id, "RoomSleep", lifecycle("The room went to sleep."))
 		}
 	}
-	obs = &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record, Changed: hub.Notify}
+	obs = &observer.Observer{Alive: run.Running, Retry: 2 * time.Second, Record: record, Changed: hub.Notify,
+		Goal: func(roomID string, slot int) {
+			if err := database.MarkGoal(roomID, slot, time.Now()); err != nil {
+				slog.Error("save goal", "room", roomID, "slot", slot, "err", err)
+			}
+		},
+		Released: func(roomID string, slot int) {
+			if err := database.MarkReleased(roomID, slot, time.Now()); err != nil {
+				slog.Error("save release", "room", roomID, "slot", slot, "err", err)
+			}
+		}}
 	mods.Presence = func(roomID string) map[int]modules.Presence {
 		states := obs.States(roomID)
 		if states == nil {

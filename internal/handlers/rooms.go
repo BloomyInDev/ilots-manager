@@ -241,7 +241,10 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	view.States = h.Rooms.PlayerStates(room.ID)
+	if view.States, err = h.Rooms.PlayerStates(room.ID); err != nil {
+		fail(w, r, err)
+		return
+	}
 
 	files, err := h.Rooms.Files(room.ID)
 	if err != nil {

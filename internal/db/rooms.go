@@ -90,8 +90,23 @@ func (db *DB) rooms(query string, args ...any) ([]models.Room, error) {
 
 func (db *DB) Slots(roomID string) ([]models.Slot, error) {
 	var slots []models.Slot
-	err := db.read.Select(&slots, `SELECT slot, name, game, type FROM slots WHERE room_id = ? ORDER BY slot`, roomID)
+	err := db.read.Select(&slots, `SELECT slot, name, game, type, goal_at IS NOT NULL AS goal,
+		released_at IS NOT NULL AS released FROM slots WHERE room_id = ? ORDER BY slot`, roomID)
 	return slots, err
+}
+
+// MarkGoal keeps the first time it is called with for a slot.
+func (db *DB) MarkGoal(roomID string, slot int, at time.Time) error {
+	_, err := db.write.Exec(`UPDATE slots SET goal_at = ? WHERE room_id = ? AND slot = ? AND goal_at IS NULL`,
+		at.UnixMilli(), roomID, slot)
+	return err
+}
+
+// MarkReleased keeps the first time it is called with for a slot.
+func (db *DB) MarkReleased(roomID string, slot int, at time.Time) error {
+	_, err := db.write.Exec(`UPDATE slots SET released_at = ? WHERE room_id = ? AND slot = ? AND released_at IS NULL`,
+		at.UnixMilli(), roomID, slot)
+	return err
 }
 
 func (db *DB) DeleteRoom(id string) error {
