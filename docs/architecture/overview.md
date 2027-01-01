@@ -327,6 +327,7 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
 - `tls: true` on any entry point shows its addresses as `wss://…`, for a proxy in front that
   terminates TLS. Without a scheme the Archipelago client connects with `ws://`, and it falls back
   to `wss://` only on a reply it can't parse, not on the HTTP error a TLS proxy sends to plain HTTP.
+  The proxy has to make up for two client habits (Behind a TLS proxy).
 - `public_ports` maps pool ports to what a forwarder in front (a VPS) exposes, when they differ.
   The forwarder itself stays out of this app: it forwards the whole pool statically.
 - The proxy relays websocket messages, not bytes, compressed on both legs when the client asks.
@@ -348,6 +349,51 @@ Without the key, one `permanent` port pool serves 38281-38380 as `localhost`.
 - Rooms made before accounts existed have no owner; the first account created takes them.
 - The owner and admins manage a room (manage page, console, modules, delete, spoiler) and
   enter it without its password. To anyone else, its manage routes don't exist (404).
+
+#### Behind a TLS proxy
+
+A `domain` entry point with `public_port: 443` needs two things from the proxy in front, here Traefik
+with `https` on 443, `http` on 80 and `ap` on 38281:
+
+- **Close plain connections on 443.** After connecting, the Archipelago client drops `wss://` from the
+  address it shows and saves, so the next connection sends plain `ws://` to 443. It retries with
+  `wss://` when the connection closes, but gives up on a 404, and follows a redirect without TLS.
+- **Route 38281 by hostname, with and without TLS.** Clients use it when given no port, and sites built
+  on archipelago.js dial it even for `:443`, since browsers strip a scheme's default port
+  ([upstream fix](https://github.com/ThePhar/archipelago.js/pull/250)). So keep 38281 out of any port
+  pool on the same address, or a room's hostname without a port leads to whichever room leases it.
+
+```yaml
+http:
+  routers:
+    rooms:
+      entryPoints: [https, ap]
+      rule: "HostRegexp(`^[a-z2-7]+\\.ap\\.example\\.org$`)"
+      service: rooms
+      tls: {}
+    rooms-plain: # also for games without TLS; the traffic is readable on the way
+      entryPoints: [http, ap]
+      rule: "HostRegexp(`^[a-z2-7]+\\.ap\\.example\\.org$`)"
+      service: rooms
+  services:
+    rooms:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:9000" # the entry point's listen
+tcp:
+  routers:
+    close-plain: # without tls, `*` only matches plain connections, and Traefik refuses a narrower rule
+      entryPoints: [https]
+      rule: "HostSNI(`*`)"
+      service: closed
+  services:
+    closed:
+      loadBalancer:
+        servers:
+          - address: "127.0.0.1:1" # nothing listens here
+```
+
+If `http` redirects to https, give the redirect a low `priority` so `rooms-plain` wins.
 
 ### Metrics
 
