@@ -243,6 +243,7 @@ templ RoomPage(v RoomView) {
 			<h1>
 				{ v.Room.Name }
 				@roomStateTag(v.Connect.State)
+				@endedTag(v.Room.Ended)
 			</h1>
 			<p class="muted">Archipelago { v.Room.APVersion } · seed { v.Room.SeedName }</p>
 		</div>
@@ -392,6 +393,7 @@ templ RoomManage(v ManageView) {
 				<dt>Status</dt>
 				<dd>
 					@statusTag(v.Running)
+					@endedTag(v.Room.Ended)
 				</dd>
 				<dt>Addresses</dt>
 				<dd>

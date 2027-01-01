@@ -44,6 +44,7 @@ templ RoomList(rooms []RoomRow, showOwner bool) {
 								}
 								<td>
 									@statusTag(row.Running)
+									@endedTag(row.Room.Ended)
 								</td>
 								<td>{ row.Room.CreatedAt.Format("2006-01-02 15:04") }</td>
 							</tr>
@@ -104,6 +105,10 @@ templ NewRoom(v NewRoomView) {
 			</form>
 		</div>
 	}
+}
+
+templ endedTag(ended bool) {
+	<span class="status ended" hidden?={ !ended }>ended</span>
 }
 
 templ statusTag(running bool) {

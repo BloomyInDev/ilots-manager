@@ -68,6 +68,8 @@
 			tag.classList.toggle("running", data.state === "running");
 			tag.textContent = data.state;
 		}
+		var ended = document.querySelector(".room-head .ended");
+		if (ended) ended.hidden = !data.ended;
 		var connect = document.querySelector(".connect");
 		if (connect) connect.innerHTML = data.connect;
 	}

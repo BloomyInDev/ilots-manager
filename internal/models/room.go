@@ -12,6 +12,8 @@ type Room struct {
 	// OwnerID is nil for a room made before accounts existed and not yet claimed.
 	OwnerID   *int64    `db:"owner_id"`
 	CreatedAt time.Time `db:"-"`
+	// Ended is computed: every player reached their goal or was released.
+	Ended bool `db:"ended"`
 }
 
 type Slot struct {

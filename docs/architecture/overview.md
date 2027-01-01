@@ -89,6 +89,8 @@ Connects to its room like a tracker client:
   `_read_client_status_*`) and feeds the room page's dots. Goals and releases are also saved on
   `slots`, so a sleeping room still shows them. A release made while the observer is out is lost:
   the save has no flag for it.
+- A room is tagged "ended" once every player slot has a goal or a release. That is computed from
+  `slots` on each read, not stored, and only a label: an ended room still wakes.
 - The room page follows `/rooms/{id}/live`, a server-sent event stream: `feed` events carry new
   activity lines (their `id` is the last event's, so a reconnect resumes), `status` events who is
   online and the room's state (asleep, starting, running) with its connect box rendered. `internal/services/live` wakes each stream when its room

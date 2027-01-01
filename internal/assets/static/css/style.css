@@ -374,6 +374,22 @@ tbody tr:last-child td {
 	background: currentColor;
 }
 
+.status.ended {
+	color: var(--gold);
+}
+
+.status.ended::before {
+	background: currentColor;
+}
+
+.status[hidden] {
+	display: none;
+}
+
+:is(td, dd) .status + .status {
+	margin-left: 0.75rem;
+}
+
 .room-head {
 	display: flex;
 	flex-direction: column;

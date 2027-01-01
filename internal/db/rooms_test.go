@@ -104,6 +104,38 @@ func TestSlotProgress(t *testing.T) {
 	}
 }
 
+func TestRoomEnded(t *testing.T) {
+	database := openTest(t)
+	slots := []models.Slot{{Slot: 1, Name: "A", Type: "player"}, {Slot: 2, Name: "B", Type: "player"},
+		{Slot: 3, Name: "G", Type: "group"}}
+	if err := database.CreateRoom(testRoom("abc"), slots); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.CreateRoom(testRoom("empty"), nil); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when, id string, want bool) {
+		t.Helper()
+		if room, err := database.Room(id); err != nil || room.Ended != want {
+			t.Errorf("%s: %s ended = %v, %v, want %v", when, id, room.Ended, err, want)
+		}
+	}
+	check("at first", "abc", false)
+	check("no players", "empty", false)
+	if err := database.MarkGoal("abc", 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	check("one goal of two", "abc", false)
+	if err := database.MarkReleased("abc", 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	check("same player released", "abc", false)
+	if err := database.MarkReleased("abc", 2, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	check("goal and release", "abc", true)
+}
+
 func TestSlotProgressBackfill(t *testing.T) {
 	database := openTest(t)
 	slots := []models.Slot{{Slot: 1, Name: "A", Type: "player"}, {Slot: 2, Name: "B", Type: "player"}}
