@@ -1,0 +1,69 @@
+name: checks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.16.0
+          install-only: true
+
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            third_party/archipelago/requirements.txt
+            third_party/archipelago/worlds/*/requirements.txt
+
+      # Without its venv, every test that starts a room skips itself.
+      - run: make archipelago
+
+      # The key holds everything a module is built from: go.mod pins templ, the Makefile TinyGo.
+      - id: modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            modules/*.wasm
+            third_party/.tinygo-*
+          key: modules-${{ hashFiles('modules/**', 'go.mod', 'go.sum', 'Makefile') }}
+
+      # Restored files keep their old dates, and make would rebuild them one by one within the tests.
+      - if: steps.modules.outputs.cache-hit == 'true'
+        run: make generate && touch modules/*.wasm
+
+      - run: make -j"$(nproc)" modules
+
+      - run: make test

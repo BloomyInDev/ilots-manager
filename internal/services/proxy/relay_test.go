@@ -156,7 +156,9 @@ func TestRelayBounces(t *testing.T) {
 	if alice.saw(bounced("grouped")) || alice.saw(bounced("drop")) {
 		t.Error("Alice got a death outside her group")
 	}
-	if !alice.saw(func(p packet) bool { return p.Cmd == "PrintJSON" && strings.Contains(p.text(), "about to drop") }) {
+	// MultiServer sends chat from a task of its own, so a later death can overtake it.
+	said := func(p packet) bool { return p.Cmd == "PrintJSON" && strings.Contains(p.text(), "about to drop") }
+	if !alice.saw(said) && !alice.until(ctx, 5*time.Second, said) {
 		t.Error("dropping the bounce dropped the Say sent with it")
 	}
 

@@ -48,6 +48,8 @@ make lint     # golangci-lint run, gofmt included
 make archipelago  # pinned submodule + its Python 3.13 venv in third_party/.venv
 ```
 
+GitHub runs `make lint` and `make test` on every PR (`.github/workflows/checks.yml`).
+
 ### Archipelago is a submodule pinned to a release tag
 
 `third_party/archipelago` runs the rooms and is what `ap-export` imports, so both always see

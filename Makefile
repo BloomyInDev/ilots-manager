@@ -95,13 +95,15 @@ lint: generate
 
 ## archipelago: check out the pinned Archipelago and install its requirements in $(AP_VENV).
 ## One resolution over every requirements file, so the core pins hold; ModuleUpdate.py
-## installs file by file and can leave a world's dependency above a core pin. The last line
-## is the check MultiServer runs at startup: it prompts on stdin, so it must pass here first.
+## installs file by file and can leave a world's dependency above a core pin. ModuleUpdate is the
+## check MultiServer runs at startup: it prompts on stdin, so it must pass here first. The last line
+## writes host.yaml and compiles _speedups: rooms starting together would race to do both.
 archipelago:
 	git submodule update --init --depth 1 $(AP_DIR)
 	test -x $(AP_VENV)/bin/python || uv venv --python $(AP_PYTHON) $(AP_VENV)
-	uv pip install --python $(AP_VENV)/bin/python pip -r $(AP_DIR)/requirements.txt $(addprefix -r ,$(wildcard $(AP_DIR)/worlds/*/requirements.txt))
+	uv pip install --python $(AP_VENV)/bin/python pip "setuptools>=75,<81" -r $(AP_DIR)/requirements.txt $(addprefix -r ,$(wildcard $(AP_DIR)/worlds/*/requirements.txt))
 	cd $(AP_DIR) && ../.venv/bin/python -W ignore -c 'import ModuleUpdate; ModuleUpdate.update()' </dev/null
+	cd $(AP_DIR) && ../.venv/bin/python -W ignore -c 'import NetUtils; from settings import get_settings; get_settings()' </dev/null
 
 ## clean: remove build artifacts
 clean:
