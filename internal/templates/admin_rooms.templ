@@ -58,6 +58,7 @@ templ AdminRooms(rows []AdminRoom, owner string) {
 									} else {
 										<span class="status">asleep</span>
 									}
+									@endedTag(row.Room.Ended)
 								</td>
 								<td class="center nowrap">{ strconv.Itoa(row.Online) } / { strconv.Itoa(row.Players) }</td>
 								<td>

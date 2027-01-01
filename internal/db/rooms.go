@@ -14,6 +14,9 @@ var (
 	ErrIDTaken  = errors.New("room id already taken")
 )
 
+const selectRooms = `SELECT *, (SELECT COUNT(*) > 0 AND COUNT(COALESCE(goal_at, released_at)) = COUNT(*)
+	FROM slots WHERE room_id = rooms.id AND type = 'player') AS ended FROM rooms`
+
 type roomRow struct {
 	models.Room
 	CreatedAtUnix int64 `db:"created_at"`
@@ -58,7 +61,7 @@ func (db *DB) CreateRoom(room models.Room, slots []models.Slot) (err error) {
 
 func (db *DB) Room(id string) (models.Room, error) {
 	var row roomRow
-	err := db.read.Get(&row, `SELECT * FROM rooms WHERE id = ?`, id)
+	err := db.read.Get(&row, selectRooms+` WHERE id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.Room{}, ErrNotFound
 	}
@@ -69,11 +72,11 @@ func (db *DB) Room(id string) (models.Room, error) {
 }
 
 func (db *DB) Rooms() ([]models.Room, error) {
-	return db.rooms(`SELECT * FROM rooms ORDER BY created_at DESC`)
+	return db.rooms(selectRooms + ` ORDER BY created_at DESC`)
 }
 
 func (db *DB) RoomsOwnedBy(userID int64) ([]models.Room, error) {
-	return db.rooms(`SELECT * FROM rooms WHERE owner_id = ? ORDER BY created_at DESC`, userID)
+	return db.rooms(selectRooms+` WHERE owner_id = ? ORDER BY created_at DESC`, userID)
 }
 
 func (db *DB) rooms(query string, args ...any) ([]models.Room, error) {
