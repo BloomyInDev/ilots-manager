@@ -131,6 +131,19 @@ func (s *Service) Get(id, roomID string, slot int) (*Session, bool) {
 	return sess, true
 }
 
+// Clients counts the room's open sessions.
+func (s *Service) Clients(roomID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, sess := range s.sessions {
+		if sess.target.RoomID == roomID {
+			n++
+		}
+	}
+	return n
+}
+
 func newID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)

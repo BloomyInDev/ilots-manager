@@ -325,10 +325,15 @@ func (s *Service) PlayerStates(id string) (map[int]PlayerState, error) {
 	return states, nil
 }
 
-// Delete removes the folder last: if the row cannot go, the room stays whole rather than half gone.
-func (s *Service) Delete(id string) error {
+// Stop puts the room to sleep now; MultiServer saves on its way out. The next connection wakes it.
+func (s *Service) Stop(id string) {
 	s.Observer.Forget(id)
 	s.Runner.Stop(id, 10*time.Second)
+}
+
+// Delete removes the folder last: if the row cannot go, the room stays whole rather than half gone.
+func (s *Service) Delete(id string) error {
+	s.Stop(id)
 	if err := s.DB.DeleteRoom(id); err != nil {
 		return err
 	}

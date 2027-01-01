@@ -130,3 +130,36 @@ func TestRelayCommands(t *testing.T) {
 		t.Errorf("commands ran for slots %v", cmds.slots)
 	}
 }
+
+func TestRelayCountsClients(t *testing.T) {
+	port, _ := fakeServer(t)
+	counts := make(chan int, 4)
+	p := &Proxy{}
+	p.Changed = func(id string) { counts <- p.Clients(id) }
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.relay(w, r, "abc", port)
+	}))
+	t.Cleanup(front.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	want := func(n int) {
+		t.Helper()
+		select {
+		case got := <-counts:
+			if got != n {
+				t.Errorf("%d clients, want %d", got, n)
+			}
+		case <-ctx.Done():
+			t.Fatalf("the count never became %d", n)
+		}
+	}
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(front.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(1)
+	// A client that vanishes without a close frame has to be uncounted too.
+	_ = c.CloseNow()
+	want(0)
+}

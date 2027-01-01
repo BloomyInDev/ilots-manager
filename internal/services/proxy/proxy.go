@@ -40,9 +40,37 @@ type Proxy struct {
 	Commands Commands
 	// Record gets each DeathLink a player sends, before any reshaping, as the event log's "DeathLink".
 	Record func(roomID, typ string, payload []byte)
+	// Changed, when set, runs after a room's Clients changed.
+	Changed func(roomID string)
 
 	servers []*http.Server
 	wg      sync.WaitGroup
+
+	mu      sync.Mutex
+	clients map[string]int
+}
+
+// Clients counts the game connections being relayed to the room. Unlike the observer's presence, it
+// misses nobody after the observer reconnects.
+func (p *Proxy) Clients(roomID string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.clients[roomID]
+}
+
+func (p *Proxy) countClient(roomID string, delta int) {
+	p.mu.Lock()
+	if p.clients == nil {
+		p.clients = map[string]int{}
+	}
+	p.clients[roomID] += delta
+	if p.clients[roomID] == 0 {
+		delete(p.clients, roomID)
+	}
+	p.mu.Unlock()
+	if p.Changed != nil {
+		p.Changed(roomID)
+	}
 }
 
 // Start binds every listener before serving any, so a taken port fails startup as a whole.

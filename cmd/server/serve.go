@@ -189,12 +189,13 @@ func serve(cfg config.Config) error {
 	}
 	gameProxy := &proxy.Proxy{Rooms: roomSvc, Entrypoints: eps, PublicURL: cfg.Server.PublicURL,
 		WakeTimeout: cfg.Rooms.StartTimeout, Bounces: mods, Commands: mods,
-		Record: record}
+		Record: record, Changed: hub.Notify}
 	if err := gameProxy.Start(); err != nil {
 		return err
 	}
 	// Deferred after StopAll so it runs first: no player reaches a room while rooms stop.
 	defer gameProxy.Close(context.Background())
+	webClient := &webclient.Service{Commands: mods}
 	h := &handlers.Handlers{
 		Rooms:   roomSvc,
 		Tracker: trackerSvc,
@@ -202,7 +203,10 @@ func serve(cfg config.Config) error {
 		Modules: mods,
 		Cards:   &cards.Service{DB: database, Modules: mods},
 		Live:    hub,
-		Client:  &webclient.Service{Commands: mods},
+		Client:  webClient,
+		Connected: func(roomID string) int {
+			return gameProxy.Clients(roomID) + webClient.Clients(roomID)
+		},
 		Metrics: metricsHandler(stats, cfg.Server.MetricsToken),
 		Auth:    authSvc,
 		Local:   local,

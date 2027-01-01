@@ -43,6 +43,7 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Post("/{id}/claim", h.claimSlot)
 	r.Post("/{id}/wake", h.wakeRoom)
+	r.With(h.Auth.RequireAdmin).Post("/{id}/stop", h.stopRoom)
 	r.Get("/{id}/live", h.roomLive)
 	r.Get("/{id}/panels/{module}", h.modulePanel)
 	r.With(h.requireManager).Get("/{id}/console", h.consoleLog)
@@ -237,7 +238,7 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 
 	view := templates.RoomView{Room: room, Slots: slots, Manager: h.Auth.CanManage(r, room)}
 	var err error
-	if view.Connect, err = h.connectView(room); err != nil {
+	if view.Connect, err = h.connectView(r, room); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -276,10 +277,12 @@ func (h *Handlers) roomPage(w http.ResponseWriter, r *http.Request) {
 	render(w, r, http.StatusOK, templates.RoomPage(view))
 }
 
-func (h *Handlers) connectView(room models.Room) (templates.ConnectView, error) {
+func (h *Handlers) connectView(r *http.Request, room models.Room) (templates.ConnectView, error) {
 	v := templates.ConnectView{RoomID: room.ID, State: h.Rooms.State(room.ID), Password: room.Password != ""}
 	switch v.State {
 	case rooms.Running:
+		u, ok := auth.UserFrom(r.Context())
+		v.CanStop = ok && u.Admin && h.Connected(room.ID) == 0
 		var err error
 		v.Addresses, err = h.Rooms.Addresses(room.ID)
 		return v, err
@@ -304,6 +307,20 @@ func (h *Handlers) wakeRoom(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	http.Redirect(w, r, "/rooms/"+room.ID, http.StatusSeeOther)
+}
+
+// stopRoom checks again that the room is empty: a client cut off would reconnect and wake it.
+func (h *Handlers) stopRoom(w http.ResponseWriter, r *http.Request) {
+	room, _, ok := h.loadRoom(w, r)
+	if !ok {
+		return
+	}
+	if h.Connected(room.ID) > 0 {
+		http.Error(w, "someone is connected to this room", http.StatusConflict)
+		return
+	}
+	h.Rooms.Stop(room.ID)
 	http.Redirect(w, r, "/rooms/"+room.ID, http.StatusSeeOther)
 }
 

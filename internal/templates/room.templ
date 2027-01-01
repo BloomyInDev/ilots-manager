@@ -203,6 +203,8 @@ type ConnectView struct {
 	WakeFailed bool
 	Addresses  []entrypoints.Address
 	Password   bool
+	// CanStop: the viewer is an admin and nobody is connected.
+	CanStop bool
 }
 
 templ Connect(v ConnectView) {
@@ -213,6 +215,11 @@ templ Connect(v ConnectView) {
 			} else {
 				<p class="hint">Connect to</p>
 				@addressList(v.Addresses)
+			}
+			if v.CanStop {
+				<form class="stop" method="post" action={ templ.SafeURL("/rooms/" + v.RoomID + "/stop") }>
+					<button class="btn btn-quiet" type="submit">Stop room</button>
+				</form>
 			}
 		case rooms.Starting:
 			<p class="hint" role="status">Starting the server…</p>
