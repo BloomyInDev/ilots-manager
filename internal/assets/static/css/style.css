@@ -1269,6 +1269,10 @@ td .sub,
 	max-width: 24rem;
 }
 
+.panel form.stack + form.stack {
+	margin-top: 1.5rem;
+}
+
 main:has(.client-layout),
 body:has(.client-layout) .topbar-inner {
 	max-width: none;

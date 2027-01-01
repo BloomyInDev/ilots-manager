@@ -21,8 +21,8 @@ type RoomView struct {
 	Connect ConnectView
 	// Manager is the owner or an admin.
 	Manager bool
-	States    map[int]rooms.PlayerState
-	Feed      []feed.Line
+	States  map[int]rooms.PlayerState
+	Feed    []feed.Line
 	// Cards are the shown cards' IDs in order; Panels holds the module ones by ID.
 	Cards  []string
 	Panels map[string]modules.Panel
@@ -31,8 +31,10 @@ type RoomView struct {
 }
 
 type ManageView struct {
-	Room    models.Room
-	Running bool
+	Room models.Room
+	// Error is why the name or the password was refused.
+	Error     string
+	Running   bool
 	Spoiler   string
 	Log       string
 	Addresses []entrypoints.Address
@@ -425,6 +427,27 @@ templ RoomManage(v ManageView) {
 					}
 				</dd>
 			</dl>
+		</section>
+		<section class="panel">
+			<h2>Name and password</h2>
+			if v.Error != "" {
+				<p class="alert" role="alert">{ v.Error }</p>
+			}
+			<form class="stack" method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/name") }>
+				<div class="field">
+					<label for="name">Name</label>
+					<input type="text" id="name" name="name" value={ v.Room.Name } required maxlength="100"/>
+				</div>
+				<button class="btn" type="submit">Rename</button>
+			</form>
+			<form class="stack" method="post" action={ templ.SafeURL("/rooms/" + v.Room.ID + "/password") }>
+				<div class="field">
+					<label for="password">Password</label>
+					<input type="text" id="password" name="password" value={ v.Room.Password } autocomplete="off" aria-describedby="password-hint"/>
+					<p class="hint" id="password-hint">For both this site and the game. Changing it asks everyone for the new one the next time they connect; whoever is connected stays in. Leave empty for an open room.</p>
+				</div>
+				<button class="btn" type="submit">Change password</button>
+			</form>
 		</section>
 		if len(v.Entrypoints) > 1 {
 			<section class="panel">
