@@ -23,7 +23,9 @@ func TestConnectFollowsTheRoomState(t *testing.T) {
 		{"starting", ConnectView{RoomID: "abc", State: rooms.Starting},
 			[]string{"Starting"}, []string{"Start room", "wss://"}},
 		{"running", ConnectView{RoomID: "abc", State: rooms.Running, Addresses: []entrypoints.Address{addr}, Password: true},
-			[]string{"wss://abc.ap.test:443", "room password"}, []string{"Start room"}},
+			[]string{"wss://abc.ap.test:443", "room password"}, []string{"Start room", "Stop room"}},
+		{"running, can stop", ConnectView{RoomID: "abc", State: rooms.Running, CanStop: true},
+			[]string{`action="/rooms/abc/stop"`, "Stop room"}, nil},
 		{"running, no address", ConnectView{RoomID: "abc", State: rooms.Running},
 			[]string{"Every game address is taken"}, nil},
 	}

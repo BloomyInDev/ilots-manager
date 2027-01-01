@@ -26,6 +26,8 @@ type Handlers struct {
 	Cards   *cards.Service
 	Live    *live.Hub
 	Client  *webclient.Service
+	// Connected counts the players connected to a room, by game or by web client.
+	Connected func(roomID string) int
 	// Metrics serves /metrics; nil when no token is configured.
 	Metrics http.Handler
 	Auth    *auth.Service

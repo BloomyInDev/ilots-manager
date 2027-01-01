@@ -182,6 +182,26 @@ func TestWakeAsync(t *testing.T) {
 	}
 }
 
+func TestStopThenWake(t *testing.T) {
+	s := testService(t)
+	ctx := context.Background()
+	room, err := s.Create(ctx, ownerID, "Room", "pw", ".zip", seed(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Stop(room.ID)
+	if _, err := s.Wake(ctx, room); err != nil {
+		t.Fatal(err)
+	}
+	s.Stop(room.ID)
+	if got := s.State(room.ID); got != Asleep {
+		t.Fatalf("after Stop: %s", got)
+	}
+	if _, err := s.Wake(ctx, room); err != nil {
+		t.Fatalf("wake after Stop: %v", err)
+	}
+}
+
 func TestWakeAsyncFailure(t *testing.T) {
 	s := testService(t)
 	changes := make(chan string, 16)

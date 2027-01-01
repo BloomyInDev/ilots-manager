@@ -105,7 +105,7 @@ func (h *Handlers) sendLive(w http.ResponseWriter, r *http.Request, room models.
 			return err
 		}
 	}
-	connect, err := h.connectView(room)
+	connect, err := h.connectView(r, room)
 	if err != nil {
 		return err
 	}

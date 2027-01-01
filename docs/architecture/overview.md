@@ -54,6 +54,9 @@ Two upstream behaviors (0.6.8) shape this:
 - `--auto_shutdown` makes MultiServer exit after that long without activity. The runner
   sees the exit and marks the room sleeping. Opening the room page does not wake it: anyone
   who may enter presses Start room (`POST /rooms/{id}/wake`), which starts it in the background.
+- A site admin gets Stop room (`POST /rooms/{id}/stop`) while nobody is connected; the next connection
+  wakes the room as usual. "Connected" is the connections the proxy relays plus the open web client
+  tabs, not the observer's presence, which misses whoever joined while it was away.
 - Progress lives in the `.apsave`, so sleep and restarts lose nothing.
 - The runner keeps MultiServer's stdin open: that is its console, so the owner console writes
   server commands there directly and shows the end of `server.log`. Python runs with `-u`:

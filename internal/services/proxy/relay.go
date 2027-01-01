@@ -50,6 +50,8 @@ func (p *Proxy) relay(w http.ResponseWriter, r *http.Request, roomID string, por
 		return
 	}
 	defer func() { _ = client.CloseNow() }()
+	p.countClient(roomID, 1)
+	defer p.countClient(roomID, -1)
 	up.SetReadLimit(readLimit)
 	client.SetReadLimit(readLimit)
 

@@ -93,7 +93,7 @@ func (h *Handlers) clientStream(w http.ResponseWriter, r *http.Request) {
 	var retry <-chan time.Time
 	for {
 		if !h.Rooms.Ready(room.ID) {
-			connect, err := h.connectView(room)
+			connect, err := h.connectView(r, room)
 			if err != nil {
 				return
 			}
