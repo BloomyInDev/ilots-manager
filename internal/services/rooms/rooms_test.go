@@ -18,6 +18,7 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/runner"
+	"github.com/bloomyindev/ilots-manager/internal/services/webclient"
 )
 
 func testService(t *testing.T) *Service {
@@ -230,5 +231,93 @@ func TestCreateRejectsGarbage(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(s.Dir); len(entries) != 0 {
 		t.Errorf("a failed upload left %d folders behind", len(entries))
+	}
+}
+
+// joins says whether the room's MultiServer accepts the password from a text client.
+func joins(t *testing.T, port int, password string) bool {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sess, err := (&webclient.Service{}).Open(ctx, webclient.Target{RoomID: "x", Port: port, Password: password,
+		Slot: 1, SlotName: "Alice"})
+	if err == nil {
+		sess.Close()
+		return true
+	}
+	if !errors.Is(err, webclient.ErrRefused) {
+		t.Fatal(err)
+	}
+	return false
+}
+
+func TestSetPassword(t *testing.T) {
+	s := testService(t)
+	ctx := context.Background()
+	room, err := s.Create(ctx, ownerID, "Room", "first", ".zip", seed(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As the handlers do, Wake gets a room loaded before the change.
+	wake := func() int {
+		t.Helper()
+		port, err := s.Wake(ctx, room)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return port
+	}
+	set := func(password string) {
+		t.Helper()
+		if err := s.SetPassword(room.ID, password); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually := func(port int, password string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !joins(t, port, password); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%q never accepted", password)
+			}
+		}
+	}
+
+	port := wake()
+	tricky := ` it's "a\b" $x é `
+	set(tricky)
+	eventually(port, tricky)
+	if joins(t, port, "first") {
+		t.Error("old password accepted while running")
+	}
+
+	// Asleep, with a save that still holds the previous password: right from the first connection.
+	s.Stop(room.ID)
+	set("-third")
+	port = wake()
+	if !joins(t, port, "-third") || joins(t, port, tricky) {
+		t.Error("password changed while asleep not in place after waking")
+	}
+
+	set("")
+	eventually(port, "anything")
+
+	for _, bad := range []string{"None", "null", `""`, "''", "a\n/exit", "a\rb", "\xff"} {
+		if err := s.SetPassword(room.ID, bad); !errors.Is(err, ErrBadPassword) {
+			t.Errorf("%q: err = %v, want ErrBadPassword", bad, err)
+		}
+	}
+}
+
+func TestRename(t *testing.T) {
+	s := testService(t)
+	room, err := s.Create(context.Background(), ownerID, "Before", "pw", ".zip", seed(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rename(room.ID, "After"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := s.Room(room.ID); err != nil || got.Name != "After" || got.Password != "pw" {
+		t.Errorf("room = %+v, err %v", got, err)
 	}
 }

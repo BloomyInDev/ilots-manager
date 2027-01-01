@@ -40,6 +40,8 @@ func (h *Handlers) RoomsRouter() chi.Router {
 	r.With(h.Auth.RequireUser).Get("/new", h.newRoomForm)
 	r.Get("/{id}", h.roomPage)
 	r.With(h.requireManager).Get("/{id}/manage", h.manageRoom)
+	r.With(h.requireManager).Post("/{id}/name", h.renameRoom)
+	r.With(h.requireManager).Post("/{id}/password", h.changeRoomPassword)
 	r.Post("/{id}/unlock", h.unlockRoom)
 	r.Post("/{id}/claim", h.claimSlot)
 	r.Post("/{id}/wake", h.wakeRoom)
@@ -325,10 +327,47 @@ func (h *Handlers) stopRoom(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {
+	if room, _, ok := h.loadRoom(w, r); ok {
+		h.renderManage(w, r, room, http.StatusOK, "")
+	}
+}
+
+func (h *Handlers) renameRoom(w http.ResponseWriter, r *http.Request) {
 	room, _, ok := h.loadRoom(w, r)
 	if !ok {
 		return
 	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name == "" {
+		h.renderManage(w, r, room, http.StatusBadRequest, "Give the room a name.")
+		return
+	}
+	if err := h.Rooms.Rename(room.ID, name); err != nil {
+		fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/rooms/"+room.ID+"/manage", http.StatusSeeOther)
+}
+
+func (h *Handlers) changeRoomPassword(w http.ResponseWriter, r *http.Request) {
+	room, _, ok := h.loadRoom(w, r)
+	if !ok {
+		return
+	}
+	err := h.Rooms.SetPassword(room.ID, r.PostFormValue("password"))
+	if errors.Is(err, rooms.ErrBadPassword) {
+		h.renderManage(w, r, room, http.StatusBadRequest,
+			"Archipelago can't use that password: pick another, or leave it empty for an open room.")
+		return
+	}
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/rooms/"+room.ID+"/manage", http.StatusSeeOther)
+}
+
+func (h *Handlers) renderManage(w http.ResponseWriter, r *http.Request, room models.Room, status int, msg string) {
 	log, err := h.Rooms.ServerLog(room.ID, consoleTail)
 	if err != nil {
 		fail(w, r, err)
@@ -354,12 +393,12 @@ func (h *Handlers) manageRoom(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	view := templates.ManageView{Room: room, Cards: cardList, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID),
+	view := templates.ManageView{Room: room, Error: msg, Cards: cardList, Running: h.Rooms.Running(room.ID), Spoiler: h.Rooms.SpoilerName(room.ID),
 		Log: log, Addresses: addresses, Entrypoints: h.entrypointChoices(on)}
 	for _, m := range h.Modules.Modules() {
 		view.Modules = append(view.Modules, templates.ModuleRow{Module: m, Enabled: slices.Contains(enabled, m)})
 	}
-	render(w, r, http.StatusOK, templates.RoomManage(view))
+	render(w, r, status, templates.RoomManage(view))
 }
 
 func (h *Handlers) toggleModule(w http.ResponseWriter, r *http.Request) {

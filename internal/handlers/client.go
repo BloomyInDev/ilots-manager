@@ -92,6 +92,10 @@ func (h *Handlers) clientStream(w http.ResponseWriter, r *http.Request) {
 
 	var retry <-chan time.Time
 	for {
+		// The password may have changed since the stream opened.
+		if room, _, err = h.Rooms.Room(room.ID); err != nil || !h.Auth.CanEnter(r, room) {
+			return
+		}
 		if !h.Rooms.Ready(room.ID) {
 			connect, err := h.connectView(r, room)
 			if err != nil {
@@ -219,10 +223,16 @@ func (s *clientStream) comment() {
 	}
 }
 
-// clientSay sends a line typed in the client, through the session its stream opened.
+// clientSay sends a line typed in the client, through the session its stream opened. The session's ID
+// is proof enough: whoever is in stays in when the password changes.
 func (h *Handlers) clientSay(w http.ResponseWriter, r *http.Request) {
-	room, slot, ok := h.clientSlot(w, r)
+	room, slots, ok := h.loadRoom(w, r)
 	if !ok {
+		return
+	}
+	slot, ok := playerSlot(r, slots)
+	if !ok {
+		http.NotFound(w, r)
 		return
 	}
 	sess, ok := h.Client.Get(r.PostFormValue("session"), room.ID, slot.Slot)

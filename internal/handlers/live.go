@@ -105,6 +105,11 @@ func (h *Handlers) sendLive(w http.ResponseWriter, r *http.Request, room models.
 			return err
 		}
 	}
+	// Read again: room is as it was when the stream opened.
+	room, err = h.Rooms.DB.Room(room.ID)
+	if err != nil {
+		return err
+	}
 	connect, err := h.connectView(r, room)
 	if err != nil {
 		return err
@@ -117,16 +122,11 @@ func (h *Handlers) sendLive(w http.ResponseWriter, r *http.Request, room models.
 	if err != nil {
 		return err
 	}
-	// Read again: room is as it was when the stream opened.
-	now, err := h.Rooms.DB.Room(room.ID)
-	if err != nil {
-		return err
-	}
 	status, _ := json.Marshal(map[string]any{
 		"state":   connect.State,
 		"connect": html.String(),
 		"players": players,
-		"ended":   now.Ended,
+		"ended":   room.Ended,
 	})
 	if bytes.Equal(status, *lastStatus) {
 		return nil

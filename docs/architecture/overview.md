@@ -46,9 +46,10 @@ Two upstream behaviors (0.6.8) shape this:
 
 - `--savefile` is parsed and ignored: the save is always `<seed>.apsave` next to the seed.
   Hence one folder per room.
-- Once a save exists, its `password` and `server_password` override the flags. Changing a
-  room's password means sending the console command to the running server, not restarting
-  it with a new flag.
+- Once a save exists, its `password` and `server_password` override the flags. So `/option password`
+  is typed on the console when a manager changes the password and again on each wake, which waits for
+  MultiServer to confirm it: the database's password always wins, even one changed while asleep.
+  `/option` reads `none`, `null`, `""` and `''` as no password, so the manage page refuses those.
 
 - The private port is new on each start and nobody outside sees it: players use entry points.
 - `--auto_shutdown` makes MultiServer exit after that long without activity. The runner

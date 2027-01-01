@@ -53,6 +53,8 @@ type Service struct {
 	mu       sync.Mutex
 	starting map[string]bool
 	failed   map[string]bool
+
+	passwordMu sync.Mutex
 }
 
 // State is how far a room's server is from taking players.
@@ -221,7 +223,8 @@ func (s *Service) Wake(ctx context.Context, room models.Room) (int, error) {
 		return 0, err
 	}
 	port, err := s.Runner.Ensure(ctx, runner.Room{ID: room.ID, Password: room.Password,
-		ServerPassword: room.ServerPassword, Seed: seed, LogFile: filepath.Join(s.roomDir(room.ID), "server.log")})
+		ServerPassword: room.ServerPassword, Seed: seed, LogFile: s.logPath(room.ID),
+		BeforeReady: func() { s.syncPassword(room.ID) }})
 	if err != nil {
 		return 0, err
 	}
@@ -234,8 +237,7 @@ func (s *Service) Wake(ctx context.Context, room models.Room) (int, error) {
 	if err != nil || len(slots) == 0 {
 		return port, err
 	}
-	s.Observer.Watch(observer.Room{ID: room.ID, Port: port, Password: room.Password, SlotName: slots[0].Name})
-	return port, nil
+	return port, s.watch(room.ID, port, slots[0].Name)
 }
 
 // SetEntrypoint turns an entry point on or off for the room, leasing or dropping its address now.
@@ -279,7 +281,7 @@ func (s *Service) Console(id, line string) bool { return s.Runner.Command(id, li
 
 // ServerLog is the end of the room's server output, at most limit bytes, cut at a line start.
 func (s *Service) ServerLog(id string, limit int64) (string, error) {
-	f, err := os.Open(filepath.Join(s.roomDir(id), "server.log"))
+	f, err := os.Open(s.logPath(id))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -418,6 +420,8 @@ func (s *Service) seedPath(id string) (string, error) {
 }
 
 func (s *Service) roomDir(id string) string { return filepath.Join(s.Dir, id) }
+
+func (s *Service) logPath(id string) string { return filepath.Join(s.roomDir(id), "server.log") }
 
 func isSpoiler(name string) bool { return strings.HasSuffix(name, "_Spoiler.txt") }
 

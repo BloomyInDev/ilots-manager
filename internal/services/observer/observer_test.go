@@ -219,10 +219,10 @@ func TestObserverRefusedWithWrongPassword(t *testing.T) {
 	r, room := startRoom(t)
 	o := &Observer{Alive: r.Running, Retry: time.Hour}
 	defer o.Close()
-	w := &watch{clients: map[int]int{}, status: map[int]int{}}
+	w := &watch{password: "wrong", clients: map[int]int{}, status: map[int]int{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := w.session(ctx, Room{ID: room.ID, Port: room.Port, Password: "wrong", SlotName: room.SlotName})
+	err := w.session(ctx, Room{ID: room.ID, Port: room.Port, SlotName: room.SlotName})
 	if err == nil || !isRefused(err) {
 		t.Fatalf("want a refusal, got %v", err)
 	}

@@ -26,6 +26,8 @@ type Room struct {
 	ServerPassword string
 	Seed           string
 	LogFile        string
+	// BeforeReady runs once per start, when the server is up; every Ensure waits for it.
+	BeforeReady func()
 }
 
 // SaveFile is where MultiServer keeps progress. 0.6.8 parses --savefile but ignores it, so this
@@ -59,6 +61,8 @@ type proc struct {
 	gone  chan struct{}
 	err   error
 	ready atomic.Bool
+	// prepared guards Room.BeforeReady.
+	prepared sync.Once
 }
 
 var ErrExited = errors.New("server exited before accepting connections")
@@ -98,6 +102,9 @@ func (r *Runner) Ensure(ctx context.Context, room Room) (int, error) {
 	}
 	if err := r.waitReady(ctx, p); err != nil {
 		return 0, err
+	}
+	if room.BeforeReady != nil {
+		p.prepared.Do(room.BeforeReady)
 	}
 	// Swap: of the callers waiting on one start, only the first reports it.
 	if !p.ready.Swap(true) && r.OnReady != nil {
@@ -165,7 +172,8 @@ func (r *Runner) start(room Room) (*proc, error) {
 		"--auto_shutdown", strconv.Itoa(int(r.IdleShutdown.Seconds())),
 	}
 	if room.Password != "" {
-		args = append(args, "--password", room.Password)
+		// One argument: argparse takes a separate value starting with "-" for a flag.
+		args = append(args, "--password="+room.Password)
 	}
 
 	cmd := exec.Command(python, args...)

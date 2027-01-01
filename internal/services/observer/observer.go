@@ -58,13 +58,26 @@ type watch struct {
 	released func(slot int)
 	changed  func()
 
-	mu sync.Mutex
+	mu       sync.Mutex
+	password string
 	// clients counts connections per slot, any client kind, ours excluded. Part packets carry no
 	// tags, so "online" means at least one client of any kind is on that slot.
 	clients map[int]int
 	status  map[int]int
 	// lost is when the connection dropped, zero while connected.
 	lost time.Time
+}
+
+// SetPassword is for a watched room's next reconnection; the current connection stays.
+func (o *Observer) SetPassword(roomID, password string) {
+	o.mu.Lock()
+	w, ok := o.watches[roomID]
+	o.mu.Unlock()
+	if ok {
+		w.mu.Lock()
+		w.password = password
+		w.mu.Unlock()
+	}
 }
 
 func (o *Observer) Watch(room Room) {
@@ -77,7 +90,7 @@ func (o *Observer) Watch(room Room) {
 		o.watches = map[string]*watch{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &watch{cancel: cancel, clients: map[int]int{}, status: map[int]int{}, record: func(string, []byte) {},
+	w := &watch{cancel: cancel, password: room.Password, clients: map[int]int{}, status: map[int]int{}, record: func(string, []byte) {},
 		goal: func(int) {}, released: func(int) {}, changed: func() {}}
 	if o.Record != nil {
 		w.record = func(typ string, payload []byte) { o.Record(room.ID, typ, payload) }
@@ -207,8 +220,11 @@ func (w *watch) session(ctx context.Context, room Room) error {
 	// Connected lists every slot; a 67-player room is far past the 32 KiB default.
 	c.SetReadLimit(64 << 20)
 
+	w.mu.Lock()
+	password := w.password
+	w.mu.Unlock()
 	connect := map[string]any{
-		"cmd": "Connect", "name": room.SlotName, "game": "", "password": room.Password,
+		"cmd": "Connect", "name": room.SlotName, "game": "", "password": password,
 		"tags": []string{"Tracker"}, "items_handling": 0, "uuid": "ilots-manager", "slot_data": false,
 		"version": map[string]any{"major": 0, "minor": 6, "build": 8, "class": "Version"},
 	}

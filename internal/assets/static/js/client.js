@@ -49,8 +49,12 @@
 		});
 		filter();
 	});
-	// EventSource joins again by itself, with a new session.
-	source.addEventListener("error", function () { setSession(""); });
+	// EventSource joins again by itself, with a new session, unless the room refuses this browser.
+	source.addEventListener("error", function () {
+		setSession("");
+		if (source.readyState !== EventSource.CLOSED) return;
+		status.innerHTML = '<p class="hint">This page lost its access to the room, maybe because the password changed: <a href="">reload it</a>.</p>';
+	});
 
 	root.addEventListener("click", function (e) {
 		var pick = e.target.closest(".pick");

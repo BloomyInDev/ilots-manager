@@ -112,6 +112,16 @@ func (db *DB) MarkReleased(roomID string, slot int, at time.Time) error {
 	return err
 }
 
+func (db *DB) RenameRoom(id, name string) error {
+	_, err := db.write.Exec(`UPDATE rooms SET name = ? WHERE id = ?`, name, id)
+	return err
+}
+
+func (db *DB) SetRoomPassword(id, password string) error {
+	_, err := db.write.Exec(`UPDATE rooms SET password = ? WHERE id = ?`, password, id)
+	return err
+}
+
 func (db *DB) DeleteRoom(id string) error {
 	res, err := db.write.Exec(`DELETE FROM rooms WHERE id = ?`, id)
 	if err != nil {
