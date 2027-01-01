@@ -304,8 +304,26 @@ func (s *Service) ServerLog(id string, limit int64) (string, error) {
 	return string(data), nil
 }
 
-// PlayerStates is nil while the room sleeps: nobody can be online then.
-func (s *Service) PlayerStates(id string) map[int]observer.State { return s.Observer.States(id) }
+type PlayerState struct {
+	Online   bool `json:"online"`
+	Goal     bool `json:"goal"`
+	Released bool `json:"released"`
+}
+
+// PlayerStates is who is online now, and who finished even while the room sleeps.
+func (s *Service) PlayerStates(id string) (map[int]PlayerState, error) {
+	slots, err := s.DB.Slots(id)
+	if err != nil {
+		return nil, err
+	}
+	live := s.Observer.States(id)
+	states := make(map[int]PlayerState, len(slots))
+	for _, sl := range slots {
+		now := live[sl.Slot]
+		states[sl.Slot] = PlayerState{Online: now.Online, Goal: now.Goal || sl.Goal, Released: sl.Released}
+	}
+	return states, nil
+}
 
 // Delete removes the folder last: if the row cannot go, the room stays whole rather than half gone.
 func (s *Service) Delete(id string) error {

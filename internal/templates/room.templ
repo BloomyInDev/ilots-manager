@@ -11,7 +11,6 @@ import (
 	"github.com/bloomyindev/ilots-manager/internal/services/entrypoints"
 	"github.com/bloomyindev/ilots-manager/internal/services/feed"
 	"github.com/bloomyindev/ilots-manager/internal/services/modules"
-	"github.com/bloomyindev/ilots-manager/internal/services/observer"
 	"github.com/bloomyindev/ilots-manager/internal/services/rooms"
 )
 
@@ -22,7 +21,7 @@ type RoomView struct {
 	Connect ConnectView
 	// Manager is the owner or an admin.
 	Manager bool
-	States    map[int]observer.State
+	States    map[int]rooms.PlayerState
 	Feed      []feed.Line
 	// Cards are the shown cards' IDs in order; Panels holds the module ones by ID.
 	Cards  []string
@@ -68,23 +67,29 @@ func splitFiles(files []rooms.File) (map[int][]rooms.File, []rooms.File) {
 	return perSlot, other
 }
 
-// stateName drives the dot's look; a player at goal keeps their gold dot after leaving.
-func stateName(s observer.State) string {
+// stateName drives the dot's look. Goal wins over released: reaching it usually releases too.
+func stateName(s rooms.PlayerState) string {
 	switch {
 	case s.Goal:
 		return "goal"
+	case s.Released:
+		return "released"
 	case s.Online:
 		return "online"
 	}
 	return "offline"
 }
 
-func stateLabel(s observer.State) string {
+func stateLabel(s rooms.PlayerState) string {
 	switch {
 	case s.Goal && s.Online:
 		return "Goal, online"
 	case s.Goal:
 		return "Goal"
+	case s.Released && s.Online:
+		return "Released, online"
+	case s.Released:
+		return "Released"
 	case s.Online:
 		return "Online"
 	}
@@ -126,7 +131,7 @@ func fileURL(roomID, name string) templ.SafeURL {
 	return templ.SafeURL("/rooms/" + roomID + "/files/" + url.PathEscape(name))
 }
 
-templ island(slots []models.Slot, states map[int]observer.State) {
+templ island(slots []models.Slot, states map[int]rooms.PlayerState) {
 	{{ a := layoutArchipelago(slots) }}
 	<svg
 		class="island"

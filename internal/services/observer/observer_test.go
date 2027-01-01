@@ -85,7 +85,10 @@ func eventually(t *testing.T, what string, cond func() bool) {
 
 func TestObserverFollowsPlayers(t *testing.T) {
 	r, room := startRoom(t)
-	o := &Observer{Alive: r.Running, Retry: 200 * time.Millisecond}
+	goals, releases := make(chan int, 10), make(chan int, 10)
+	o := &Observer{Alive: r.Running, Retry: 200 * time.Millisecond,
+		Goal:     func(_ string, slot int) { goals <- slot },
+		Released: func(_ string, slot int) { releases <- slot }}
 	defer o.Close()
 	o.Watch(room)
 
@@ -110,6 +113,26 @@ func TestObserverFollowsPlayers(t *testing.T) {
 	if !o.States(room.ID)[2].Goal {
 		t.Error("Bob lost his goal on disconnect")
 	}
+	if len(goals) != 1 || <-goals != 2 {
+		t.Error("want one goal reported, Bob's")
+	}
+
+	if !r.Command(room.ID, "/release Alice") {
+		t.Fatal("the room took no command")
+	}
+	eventually(t, "Alice's release", func() bool {
+		select {
+		case slot := <-releases:
+			return slot == 1
+		default:
+			return false
+		}
+	})
+
+	// A new session has to report the goal again: it may have been reached while nobody watched.
+	o.Forget(room.ID)
+	o.Watch(room)
+	eventually(t, "Bob's goal after a reconnect", func() bool { return len(goals) == 1 })
 }
 
 type recorder struct {

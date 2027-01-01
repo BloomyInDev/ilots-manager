@@ -86,7 +86,9 @@ Connects to its room like a tracker client:
   and `ObserverGap` when the observer gets back into its room after losing it, with `from` and
   `to` (Unix ms) bounding what went unrecorded.
 - Presence stays in memory (who is online from `Join`/`Part`, goal from `SetNotify` on
-  `_read_client_status_*`) and feeds the room page's dots.
+  `_read_client_status_*`) and feeds the room page's dots. Goals and releases are also saved on
+  `slots`, so a sleeping room still shows them. A release made while the observer is out is lost:
+  the save has no flag for it.
 - The room page follows `/rooms/{id}/live`, a server-sent event stream: `feed` events carry new
   activity lines (their `id` is the last event's, so a reconnect resumes), `status` events who is
   online and the room's state (asleep, starting, running) with its connect box rendered. `internal/services/live` wakes each stream when its room
@@ -361,7 +363,7 @@ failures and call time come from the same counters as `/admin/modules`; plus Go 
 | `sessions` | token_hash, user_id, expires_at |
 | `rooms` | id (slug), name, owner_id, password, server_password, seed_name, ap_version, created_at |
 | `leases` | entrypoint, slot (port or IP), room_id, active, last_used |
-| `slots` | room_id, slot, name, game, type |
+| `slots` | room_id, slot, name, game, type, goal_at, released_at |
 | `events` | id, room_id, ts, type, payload (JSON) |
 | `room_modules` | room_id, module (a row means enabled) |
 | `room_cards` | room_id, card (`players`, `activity` or `module:<id>`), position, hidden (no row: last, shown) |

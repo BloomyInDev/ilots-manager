@@ -41,6 +41,9 @@ type Observer struct {
 	Retry time.Duration
 	// Record gets each logged event, a PrintJSON under its type. Deathlinks come from the proxy.
 	Record func(roomID, typ string, payload []byte)
+	// Goal and Released run before the Changed or Record that follows from them. Goal comes from the slot's status, so it also covers one reached while we were away.
+	Goal     func(roomID string, slot int)
+	Released func(roomID string, slot int)
 	// Changed runs after someone's online or goal status may have changed.
 	Changed func(roomID string)
 
@@ -49,9 +52,11 @@ type Observer struct {
 }
 
 type watch struct {
-	cancel  context.CancelFunc
-	record  func(typ string, payload []byte)
-	changed func()
+	cancel   context.CancelFunc
+	record   func(typ string, payload []byte)
+	goal     func(slot int)
+	released func(slot int)
+	changed  func()
 
 	mu sync.Mutex
 	// clients counts connections per slot, any client kind, ours excluded. Part packets carry no
@@ -73,9 +78,15 @@ func (o *Observer) Watch(room Room) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &watch{cancel: cancel, clients: map[int]int{}, status: map[int]int{}, record: func(string, []byte) {},
-		changed: func() {}}
+		goal: func(int) {}, released: func(int) {}, changed: func() {}}
 	if o.Record != nil {
 		w.record = func(typ string, payload []byte) { o.Record(room.ID, typ, payload) }
+	}
+	if o.Goal != nil {
+		w.goal = func(slot int) { o.Goal(room.ID, slot) }
+	}
+	if o.Released != nil {
+		w.released = func(slot int) { o.Released(room.ID, slot) }
 	}
 	if o.Changed != nil {
 		w.changed = func() { o.Changed(room.ID) }
@@ -240,6 +251,9 @@ func (w *watch) session(ctx context.Context, room Room) error {
 					skippedSelf = true
 					continue
 				}
+				if p.Type == "Release" && p.Team == team {
+					w.released(p.Slot)
+				}
 				if !slices.Contains(unlogged, p.Type) {
 					w.record(cmp.Or(p.Type, "Text"), raw)
 				}
@@ -296,7 +310,11 @@ func (w *watch) setStatus(team int, key string, value json.RawMessage) {
 	var status int
 	_ = json.Unmarshal(value, &status)
 	w.mu.Lock()
+	reached := status == clientGoal && w.status[slot] != clientGoal
 	w.status[slot] = status
 	w.mu.Unlock()
+	if reached {
+		w.goal(slot)
+	}
 	w.changed()
 }

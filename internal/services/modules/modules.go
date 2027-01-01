@@ -208,7 +208,9 @@ func (h *Host) state(roomID string) roomState {
 		slog.Error("slots of room", "room", roomID, "err", err)
 	}
 	for _, s := range slots {
-		st.Players = append(st.Players, playerState{Slot: s.Slot, Presence: presence[s.Slot]})
+		p := presence[s.Slot]
+		p.Goal = p.Goal || s.Goal
+		st.Players = append(st.Players, playerState{Slot: s.Slot, Presence: p})
 	}
 	return st
 }
